@@ -1,0 +1,16 @@
+
+> atlas-management-system@1.0.0 test:e2e:testcase-studio
+> playwright test --config=playwright.testcase-studio.config.js
+
+
+Running 6 tests using 1 worker
+
+  ok 1 test\e2e\testcase-studio-flows.spec.js:71:1 › TC-01 Login inválido y luego válido (CP-AUT-01/02) (4.2s)
+  ok 2 test\e2e\testcase-studio-flows.spec.js:100:1 › TC-02 Crear cliente y mostrar solo los últimos cuatro dígitos (CP-CLI-01/02) (2.1s)
+  ok 3 test\e2e\testcase-studio-flows.spec.js:127:1 › TC-03 Rechazar correo inválido sin crear cliente (CP-CLI-03) (1.9s)
+  -  4 test\e2e\testcase-studio-flows.spec.js:156:1 › TC-04 El editor puede leer, pero no crear ni eliminar clientes (CP-ROL-01)
+  ok 5 test\e2e\testcase-studio-flows.spec.js:211:1 › TC-05 Crear contrato de prueba (CP-CTO-01) (2.1s)
+  ok 6 test\e2e\testcase-studio-flows.spec.js:242:1 › TC-06 La auditoría muestra actor, fecha y eventos anteriores (CP-AUD-01) (1.4s)
+
+  1 skipped
+  5 passed (15.3s)
