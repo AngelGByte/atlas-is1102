@@ -185,6 +185,7 @@ test('API CRUD, roles, data protection and audit trail', { skip: !configured }, 
       name: 'Cliente integración',
       company: 'Prueba automatizada',
       email: `client-${Date.now()}@example.cl`,
+      address: 'Av. Sintética 123, Santiago',
       bankAccount: '001234567890',
       notes: 'Observaciones privadas de integración.',
       riskLevel: 'bajo'
@@ -193,6 +194,7 @@ test('API CRUD, roles, data protection and audit trail', { skip: !configured }, 
   clientId = createClient.body.id;
   assert.equal(createClient.body.bankAccountLast4, '7890');
   assert.equal(createClient.body.blocked, false);
+  assert.equal(createClient.body.address, 'Av. Sintética 123, Santiago');
 
   const invalidOpposition = await request(app).post(`/api/clients/${clientId}/opposition`)
     .set('Authorization', `Bearer ${adminToken}`)
@@ -251,13 +253,15 @@ test('API CRUD, roles, data protection and audit trail', { skip: !configured }, 
   assert.equal(invalidClient.status, 400);
 
   const stored = await pool.query(
-    'SELECT name_enc, company_enc, email_enc, bank_account_enc FROM clients WHERE id=$1',
+    'SELECT name_enc, company_enc, address_enc, email_enc, bank_account_enc FROM clients WHERE id=$1',
     [clientId]
   );
   assert.ok(stored.rows[0].bank_account_enc);
   assert.equal(stored.rows[0].bank_account_enc.includes('001234567890'), false);
   assert.equal(stored.rows[0].email_enc.includes('client-'), false);
   assert.equal(stored.rows[0].name_enc.includes('Cliente integración'), false);
+  assert.ok(stored.rows[0].address_enc);
+  assert.equal(stored.rows[0].address_enc.includes('Av. Sintética 123'), false);
 
   const totalClients = await pool.query('SELECT COUNT(*)::int AS total FROM clients');
   const orderedClientIds = await pool.query(
@@ -281,6 +285,11 @@ test('API CRUD, roles, data protection and audit trail', { skip: !configured }, 
     .set('Authorization', `Bearer ${adminToken}`);
   assert.equal(clientDetail.status, 200);
   assert.equal(clientDetail.body.notes, 'Observaciones privadas de integración.');
+  assert.equal(clientDetail.body.address, 'Av. Sintética 123, Santiago');
+  const clientExport = await request(app).get(`/api/clients/${clientId}/export`)
+    .set('Authorization', `Bearer ${adminToken}`);
+  assert.equal(clientExport.status, 200);
+  assert.equal(clientExport.body.dataSubject.address, 'Av. Sintética 123, Santiago');
   const missingClientDetail = await request(app).get('/api/clients/999999999999999999')
     .set('Authorization', `Bearer ${adminToken}`);
   assert.equal(missingClientDetail.status, 404);

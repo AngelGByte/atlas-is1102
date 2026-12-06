@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS clients (
   name_enc TEXT NOT NULL,
   company_enc TEXT NOT NULL,
   rut_enc TEXT,
+  address_enc TEXT,
   email_enc TEXT NOT NULL,
   phone_enc TEXT,
   risk_level VARCHAR(12) NOT NULL DEFAULT 'medio' CHECK (risk_level IN ('bajo', 'medio', 'alto')),
@@ -43,6 +44,7 @@ CREATE TABLE IF NOT EXISTS clients (
 );
 
 ALTER TABLE clients ADD COLUMN IF NOT EXISTS empresa_id BIGINT;
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS address_enc TEXT;
 ALTER TABLE clients ADD COLUMN IF NOT EXISTS blocked BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE clients ADD COLUMN IF NOT EXISTS blocked_at TIMESTAMPTZ;
 ALTER TABLE clients ADD COLUMN IF NOT EXISTS blocked_reason TEXT;

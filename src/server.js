@@ -42,6 +42,7 @@ const safeClient = (row) => ({
   name: decryptValue(row.name_enc),
   company: decryptValue(row.company_enc),
   rut: decryptValue(row.rut_enc),
+  address: decryptValue(row.address_enc) || '',
   email: decryptValue(row.email_enc),
   phone: decryptValue(row.phone_enc),
   riskLevel: row.risk_level,
@@ -59,6 +60,7 @@ const safeClientListItem = (row) => ({
   name: decryptValue(row.name_enc),
   company: decryptValue(row.company_enc),
   rut: decryptValue(row.rut_enc),
+  address: decryptValue(row.address_enc) || '',
   email: decryptValue(row.email_enc),
   phone: decryptValue(row.phone_enc),
   riskLevel: row.risk_level,
@@ -381,7 +383,7 @@ app.get('/api/clients', asyncRoute(async (req, res) => {
   }
   const clientFilter = includeBlocked ? '' : ' WHERE blocked=FALSE';
   const result = await pool.query(
-    `SELECT id, name_enc, company_enc, rut_enc, email_enc, phone_enc,
+    `SELECT id, name_enc, company_enc, rut_enc, address_enc, email_enc, phone_enc,
             risk_level, status, bank_account_enc, blocked, COUNT(*) OVER() AS total_count
      FROM clients${clientFilter}
      ORDER BY created_at DESC, id DESC
@@ -565,10 +567,10 @@ app.post('/api/clients', requireAdmin, asyncRoute(async (req, res) => {
   const created = await inTransaction(async (db) => {
     const companyId = await getDefaultCompanyId(db);
     const result = await db.query(
-      `INSERT INTO clients (empresa_id, name_enc, company_enc, rut_enc, email_enc, phone_enc, risk_level, status, notes_enc, bank_account_enc)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+      `INSERT INTO clients (empresa_id, name_enc, company_enc, rut_enc, address_enc, email_enc, phone_enc, risk_level, status, notes_enc, bank_account_enc)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
       [companyId, encryptValue(input.name), encryptValue(input.company), encryptValue(input.rut),
-        encryptValue(input.email), encryptValue(input.phone), input.riskLevel,
+        encryptValue(input.address), encryptValue(input.email), encryptValue(input.phone), input.riskLevel,
         input.status, encryptValue(input.notes), encrypted]
     );
     await recordAudit(db, req, 'create', 'clients', result.rows[0].id, { changed: true });
@@ -583,11 +585,11 @@ app.put('/api/clients/:id', requireAdmin, asyncRoute(async (req, res) => {
   const updated = await inTransaction(async (db) => {
     await assertClientEditable(db, req.params.id);
     const result = await db.query(
-      `UPDATE clients SET name_enc=$1, company_enc=$2, rut_enc=$3, email_enc=$4, phone_enc=$5, risk_level=$6,
-       status=$7, notes_enc=$8, bank_account_enc=COALESCE($9, bank_account_enc), updated_at=NOW()
-       WHERE id=$10 RETURNING *`,
+      `UPDATE clients SET name_enc=$1, company_enc=$2, rut_enc=$3, address_enc=$4, email_enc=$5, phone_enc=$6, risk_level=$7,
+       status=$8, notes_enc=$9, bank_account_enc=COALESCE($10, bank_account_enc), updated_at=NOW()
+       WHERE id=$11 RETURNING *`,
       [encryptValue(input.name), encryptValue(input.company), encryptValue(input.rut),
-        encryptValue(input.email), encryptValue(input.phone), input.riskLevel,
+        encryptValue(input.address), encryptValue(input.email), encryptValue(input.phone), input.riskLevel,
         input.status, encryptValue(input.notes), encrypted, req.params.id]
     );
     if (!result.rowCount) {

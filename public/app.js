@@ -223,9 +223,10 @@ function renderTable(kind, records) {
   const configs = {
     clients: {
       subtitle: 'Administra la información de tus empresas y contactos.',
-      headers: ['Cliente', 'Contacto', 'Riesgo', 'Estado', 'Cuenta bancaria', 'Acciones'],
+      headers: ['Cliente', 'Dirección', 'Contacto', 'Riesgo', 'Estado', 'Cuenta bancaria', 'Acciones'],
       cells: (record) => [
         column(record.company, record.rut || record.name),
+        column(record.address),
         column(record.email, record.phone),
         pill(record.riskLevel),
         pill(record.status),
@@ -492,6 +493,7 @@ function tableConfigForForm(kind) {
     ['name', 'Nombre de contacto', 'text', true],
     ['company', 'Empresa', 'text', true],
     ['rut', 'RUT', 'text'],
+    ['address', 'Dirección', 'text', false, null, true],
     ['email', 'Correo electrónico', 'email', true],
     ['phone', 'Teléfono', 'tel'],
     ['riskLevel', 'Nivel de riesgo', 'select', true, ['bajo', 'medio', 'alto']],
