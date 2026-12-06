@@ -15,6 +15,7 @@
     "test:tls": "node --test test/security/tls.test.js",
     "test:backup": "node scripts/backup-restore-test.js",
     "test:accessibility": "playwright test",
+    "test:compatibility": "playwright test --config=playwright.compatibility.config.js",
     "test:e2e:testcase-studio": "playwright test --config=playwright.testcase-studio.config.js",
     "retention:purge": "node scripts/retention-purge.js",
     "test:all": "npm run test && npm run test:vitest",

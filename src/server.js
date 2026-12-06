@@ -344,7 +344,13 @@ async function assertClientEditable(db, clientId) {
 }
 
 app.disable('x-powered-by');
-app.use(helmet());
+const contentSecurityPolicyDirectives = {
+  ...helmet.contentSecurityPolicy.getDefaultDirectives()
+};
+if (process.env.NODE_ENV !== 'production') {
+  contentSecurityPolicyDirectives['upgrade-insecure-requests'] = null;
+}
+app.use(helmet({ contentSecurityPolicy: { directives: contentSecurityPolicyDirectives } }));
 app.use(express.json({ limit: '100kb', type: 'application/json' }));
 app.use(express.static(path.join(__dirname, '..', 'public'), { index: false, maxAge: '1h' }));
 

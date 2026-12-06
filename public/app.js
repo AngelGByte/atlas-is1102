@@ -92,6 +92,7 @@ function showNotice(message, isError = false) {
 function setAuthenticated(user, token) {
   state.user = user;
   state.token = token;
+  $('#login-password').value = '';
   $('#login-screen').classList.add('hidden');
   $('#app-shell').classList.remove('hidden');
   $('#profile-name').textContent = user.name;
