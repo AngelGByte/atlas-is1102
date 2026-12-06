@@ -7,6 +7,7 @@ RUN npm ci --omit=dev --ignore-scripts \
 COPY db ./db
 COPY src ./src
 COPY public ./public
+RUN mkdir -p /var/lib/atlas/documents && chown -R node:node /var/lib/atlas
 USER node
 EXPOSE 3000
 CMD ["node", "src/server.js"]

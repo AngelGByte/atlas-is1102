@@ -103,9 +103,14 @@ CREATE TABLE IF NOT EXISTS documents (
   file_name VARCHAR(180) NOT NULL DEFAULT '',
   status VARCHAR(16) NOT NULL DEFAULT 'pendiente' CHECK (status IN ('pendiente', 'aprobado', 'rechazado')),
   notes VARCHAR(1000) NOT NULL DEFAULT '',
+  storage_id UUID UNIQUE,
+  mime_type VARCHAR(100),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS storage_id UUID UNIQUE;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS mime_type VARCHAR(100);
 
 CREATE TABLE IF NOT EXISTS audit_logs (
   id BIGSERIAL PRIMARY KEY,

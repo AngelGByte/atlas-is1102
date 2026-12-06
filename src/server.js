@@ -11,6 +11,14 @@ const helmet = require('helmet');
 const jwt = require('jsonwebtoken');
 const { Pool } = require('pg');
 const { decryptValue, encryptValue, getEncryptionKey } = require('./crypto');
+const {
+  createStorageId,
+  decryptFile,
+  encryptFile,
+  getStoragePath,
+  sanitizeFileName,
+  storageDirectory
+} = require('./contract-files');
 const { PostgresRateLimitStore } = require('./postgres-rate-limit-store');
 const DEFAULT_CLIENTS_LIMIT = 50;
 const MAX_CLIENTS_LIMIT = 200;
@@ -98,6 +106,8 @@ const safeDocument = (row) => ({
   name: row.name,
   category: row.category,
   fileName: row.file_name,
+  hasFile: Boolean(row.storage_id),
+  downloadUrl: row.storage_id ? `/api/documents/${row.id}/file` : null,
   status: row.status,
   notes: row.notes,
   createdAt: row.created_at
@@ -306,6 +316,7 @@ const validateNumericId = (req, res, next, id) => {
 };
 app.param('id', validateNumericId);
 app.param('oppositionId', validateNumericId);
+app.param('contractId', validateNumericId);
 
 app.get('/api/health', asyncRoute(async (req, res) => {
   await pool.query('SELECT 1');
@@ -625,6 +636,96 @@ app.get('/api/contracts', asyncRoute(async (req, res) => {
   res.json(result.rows.map(safeContract));
 }));
 
+app.post(
+  '/api/contracts/:contractId/documents/upload',
+  requireAdmin,
+  express.raw({ type: 'application/pdf', limit: '5mb' }),
+  asyncRoute(async (req, res) => {
+    if (!/^application\/pdf(?:\s*;|$)/i.test(req.get('content-type') || '')) {
+      return res.status(415).json({ message: 'El tipo de contenido debe ser application/pdf.' });
+    }
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0 ||
+        req.body.subarray(0, 5).toString('ascii') !== '%PDF-') {
+      return res.status(400).json({ message: 'El contenido no tiene una firma PDF válida.' });
+    }
+    const encodedFileName = req.get('x-file-name') || '';
+    let requestedFileName;
+    try {
+      requestedFileName = decodeURIComponent(encodedFileName);
+    } catch {
+      return res.status(400).json({ message: 'Nombre de archivo inválido.' });
+    }
+    const fileName = sanitizeFileName(requestedFileName);
+    let name;
+    let category;
+    try {
+      name = decodeURIComponent(req.get('x-document-name') || fileName.replace(/\.pdf$/i, ''));
+      category = decodeURIComponent(req.get('x-document-category') || 'Contrato');
+    } catch {
+      return res.status(400).json({ message: 'Nombre o categoría de documento inválido.' });
+    }
+    const input = parse(documentSchema, {
+      contractId: req.params.contractId,
+      name,
+      category,
+      fileName,
+      status: 'pendiente',
+      notes: ''
+    });
+    const storageId = createStorageId();
+    const filePath = getStoragePath(storageId);
+    await fs.mkdir(storageDirectory, { recursive: true, mode: 0o700 });
+    await fs.writeFile(filePath, encryptFile(req.body), { flag: 'wx', mode: 0o600 });
+
+    try {
+      const created = await inTransaction(async (db) => {
+        const contract = await db.query('SELECT id FROM contracts WHERE id=$1', [input.contractId]);
+        if (!contract.rowCount) {
+          const error = new Error('Contrato no encontrado.');
+          error.status = 404;
+          throw error;
+        }
+        const result = await db.query(
+          `INSERT INTO documents (contract_id, name, category, file_name, status, notes, storage_id, mime_type)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,'application/pdf') RETURNING *`,
+          [input.contractId, input.name, input.category, input.fileName, input.status, input.notes, storageId]
+        );
+        await recordAudit(db, req, 'upload', 'documents', result.rows[0].id, {
+          fileName,
+          sizeBytes: req.body.length
+        });
+        return result.rows[0];
+      });
+      res.status(201).json(safeDocument({ ...created, contract_number: '' }));
+    } catch (error) {
+      try {
+        await fs.unlink(filePath);
+      } catch (cleanupError) {
+        console.error('No se pudo limpiar un archivo de contrato tras fallar su registro.', cleanupError);
+      }
+      throw error;
+    }
+  })
+);
+
+app.get('/api/documents/:id/file', requireAdmin, asyncRoute(async (req, res) => {
+  const result = await pool.query(
+    'SELECT id, file_name, storage_id FROM documents WHERE id=$1',
+    [req.params.id]
+  );
+  if (!result.rowCount || !result.rows[0].storage_id) {
+    return res.status(404).json({ message: 'Archivo de contrato no encontrado.' });
+  }
+  const document = result.rows[0];
+  const content = decryptFile(await fs.readFile(getStoragePath(document.storage_id)));
+  await inTransaction((db) => recordAudit(db, req, 'download', 'documents', document.id, {
+    fileName: document.file_name
+  }));
+  res.type('application/pdf');
+  res.set('Content-Disposition', `attachment; filename="${document.file_name}"`);
+  res.send(content);
+}));
+
 app.post('/api/contracts', requireAdmin, asyncRoute(async (req, res) => {
   const input = parse(contractSchema, req.body);
   const created = await inTransaction(async (db) => {
@@ -715,15 +816,17 @@ app.put('/api/documents/:id', requireAdmin, asyncRoute(async (req, res) => {
 }));
 
 app.delete('/api/documents/:id', requireAdmin, asyncRoute(async (req, res) => {
-  await inTransaction(async (db) => {
-    const result = await db.query('DELETE FROM documents WHERE id=$1 RETURNING id, name', [req.params.id]);
+  const deleted = await inTransaction(async (db) => {
+    const result = await db.query('DELETE FROM documents WHERE id=$1 RETURNING id, name, storage_id', [req.params.id]);
     if (!result.rowCount) {
       const error = new Error('Documento no encontrado.');
       error.status = 404;
       throw error;
     }
     await recordAudit(db, req, 'delete', 'documents', result.rows[0].id, { changed: true });
+    return result.rows[0];
   });
+  if (deleted.storage_id) await fs.unlink(getStoragePath(deleted.storage_id));
   res.status(204).end();
 }));
 

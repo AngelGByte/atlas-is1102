@@ -1,10 +1,15 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { randomBytes } = require('node:crypto');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const request = require('supertest');
 const { PostgresRateLimitStore } = require('../../src/postgres-rate-limit-store');
 require('dotenv').config();
+const testDocumentStorage = path.join(os.tmpdir(), `atlas-test-documents-${process.pid}`);
+process.env.DOCUMENT_STORAGE_PATH = testDocumentStorage;
 
 const configured = Boolean(process.env.TEST_DATABASE_URL);
 
@@ -160,14 +165,18 @@ test('API CRUD, roles, data protection and audit trail', { skip: !configured }, 
   let clientId;
   let contractId;
   let documentId;
+  let uploadedDocumentId;
+  let uploadedStoragePath;
 
   t.after(async () => {
     if (documentId) await pool.query('DELETE FROM documents WHERE id=$1', [documentId]);
+    if (uploadedDocumentId) await pool.query('DELETE FROM documents WHERE id=$1', [uploadedDocumentId]);
     if (contractId) await pool.query('DELETE FROM contracts WHERE id=$1', [contractId]);
     if (clientId) await pool.query('DELETE FROM client_oppositions WHERE client_id=$1', [clientId]);
     if (clientId) await pool.query('DELETE FROM clients WHERE id=$1', [clientId]);
     if (createdEmail) await pool.query('DELETE FROM users WHERE email=$1', [createdEmail]);
     await pool.end();
+    await fs.rm(testDocumentStorage, { recursive: true, force: true });
   });
 
   const editor = await request(app).post('/api/users').set('Authorization', `Bearer ${adminToken}`).send({
@@ -375,6 +384,78 @@ test('API CRUD, roles, data protection and audit trail', { skip: !configured }, 
     contractId = createContract.body.id;
     assert.equal(createContract.body.value, 0);
 
+    const uploadRoute = `/api/contracts/${contractId}/documents/upload`;
+    const pdfBytes = Buffer.from('%PDF-1.7\nsynthetic integration file\n%%EOF');
+    const unauthenticatedUpload = await request(app).post(uploadRoute)
+      .set('Content-Type', 'application/pdf')
+      .set('X-File-Name', 'synthetic.pdf')
+      .send(pdfBytes);
+    assert.equal(unauthenticatedUpload.status, 401);
+
+    const invalidPdf = await request(app).post(uploadRoute)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('Content-Type', 'application/pdf')
+      .set('X-File-Name', 'renamed-executable.pdf')
+      .send(Buffer.from('MZ-not-a-pdf'));
+    assert.equal(invalidPdf.status, 400);
+
+    const oversizedPdf = await request(app).post(uploadRoute)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('Content-Type', 'application/pdf')
+      .set('X-File-Name', 'oversized.pdf')
+      .send(Buffer.alloc(5 * 1024 * 1024 + 1, 0x41));
+    assert.equal(oversizedPdf.status, 413);
+
+    const editorUpload = await request(app).post(uploadRoute)
+      .set('Authorization', `Bearer ${editorLogin.body.token}`)
+      .set('Content-Type', 'application/pdf')
+      .set('X-File-Name', 'forbidden.pdf')
+      .send(pdfBytes);
+    assert.equal(editorUpload.status, 403);
+
+    const uploaded = await request(app).post(uploadRoute)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('Content-Type', 'application/pdf')
+      .set('X-File-Name', encodeURIComponent('../../contrato-sintetico.pdf'))
+      .set('X-Document-Name', encodeURIComponent('Contrato de integración'))
+      .set('X-Document-Category', encodeURIComponent('Contrato'))
+      .send(pdfBytes);
+    assert.equal(uploaded.status, 201);
+    uploadedDocumentId = uploaded.body.id;
+    assert.equal(uploaded.body.fileName, 'contrato-sintetico.pdf');
+    assert.equal(uploaded.body.hasFile, true);
+    assert.equal(uploaded.body.name, 'Contrato de integración');
+
+    const storedFile = await pool.query(
+      'SELECT storage_id, mime_type FROM documents WHERE id=$1',
+      [uploadedDocumentId]
+    );
+    assert.equal(storedFile.rows[0].mime_type, 'application/pdf');
+    uploadedStoragePath = path.join(testDocumentStorage, `${storedFile.rows[0].storage_id}.enc`);
+    const encryptedFile = await fs.readFile(uploadedStoragePath);
+    assert.equal(encryptedFile.includes(pdfBytes), false);
+    assert.equal(encryptedFile.subarray(0, 5).toString('ascii') === '%PDF-', false);
+    const publicFileProbe = await request(app)
+      .get(`/storage/contracts/${storedFile.rows[0].storage_id}.enc`);
+    assert.match(publicFileProbe.headers['content-type'], /text\/html/);
+    assert.equal(publicFileProbe.text.includes(encryptedFile.toString('base64')), false);
+
+    const editorDownload = await request(app).get(`/api/documents/${uploadedDocumentId}/file`)
+      .set('Authorization', `Bearer ${editorLogin.body.token}`);
+    assert.equal(editorDownload.status, 403);
+    const downloadParser = (response, callback) => {
+      const chunks = [];
+      response.on('data', (chunk) => chunks.push(chunk));
+      response.on('end', () => callback(null, Buffer.concat(chunks)));
+    };
+    const download = await request(app).get(`/api/documents/${uploadedDocumentId}/file`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .buffer(true)
+      .parse(downloadParser);
+    assert.equal(download.status, 200);
+    assert.match(download.headers['content-type'], /^application\/pdf(?:;|$)/);
+    assert.deepEqual(download.body, pdfBytes);
+
     const updateContract = await request(app).put(`/api/contracts/${contractId}`)
       .set('Authorization', `Bearer ${adminToken}`)
       .send({
@@ -530,7 +611,16 @@ test('API CRUD, roles, data protection and audit trail', { skip: !configured }, 
     assert.ok(audit.body.some((entry) => entry.entity === 'clients' && entry.entity_id === clientId));
     assert.ok(audit.body.some((entry) => entry.entity === 'contracts' && entry.entity_id === contractId));
     assert.ok(audit.body.some((entry) => entry.entity === 'documents' && entry.entity_id === documentId));
+    const fileAudit = await pool.query(
+      `SELECT action FROM audit_logs WHERE entity='documents' AND entity_id=$1 ORDER BY id`,
+      [uploadedDocumentId]
+    );
+    assert.deepEqual(fileAudit.rows.map((row) => row.action), ['upload', 'download']);
 
+    assert.equal((await request(app).delete(`/api/documents/${uploadedDocumentId}`)
+      .set('Authorization', `Bearer ${adminToken}`)).status, 204);
+    uploadedDocumentId = null;
+    await assert.rejects(fs.access(uploadedStoragePath));
     assert.equal((await request(app).delete(`/api/documents/${documentId}`)
       .set('Authorization', `Bearer ${adminToken}`)).status, 204);
     documentId = null;

@@ -326,6 +326,11 @@ function renderTable(kind, records) {
       if (!config.readonly) {
         const td = add(row, 'td');
         const rowActions = add(td, 'div', 'row-actions');
+        if (kind === 'documents' && record.downloadUrl) {
+          const download = add(rowActions, 'button', 'small-action', 'Descargar PDF');
+          download.type = 'button';
+          download.addEventListener('click', () => downloadDocument(record));
+        }
         const edit = add(rowActions, 'button', 'small-action', 'Editar');
         edit.type = 'button';
         edit.addEventListener('click', () => {
@@ -425,7 +430,11 @@ async function openForm(kind, record = null) {
     const id = `field-${name}`;
     labelElement.htmlFor = id;
     let input;
-    if (type === 'textarea') {
+    if (type === 'file') {
+      input = add(wrapper, 'input');
+      input.type = 'file';
+      input.accept = 'application/pdf,.pdf';
+    } else if (type === 'textarea') {
       input = add(wrapper, 'textarea');
       input.rows = 3;
     } else if (type === 'select' || type.endsWith('-select')) {
@@ -471,12 +480,34 @@ async function openForm(kind, record = null) {
       body[kind === 'contracts' ? 'clientId' : 'contractId'] = Number(body[kind === 'contracts' ? 'clientId' : 'contractId']);
       if (kind === 'contracts') body.value = Number(body.value);
     }
+    if (kind === 'documents' && record) body.fileName = record.fileName;
     if (kind === 'users' && record) body.active = body.active === 'true';
     const route = routes[kind];
     const method = record ? (kind === 'users' ? 'PATCH' : 'PUT') : 'POST';
     const url = record ? `${route}/${record.id}` : route;
     try {
-      await api(url, { method, body: JSON.stringify(body) });
+      if (kind === 'documents' && !record) {
+        const file = form.elements.namedItem('file').files[0];
+        if (!file) throw new Error('Selecciona un archivo PDF.');
+        const response = await fetch(
+          `/api/contracts/${body.contractId}/documents/upload`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${state.token}`,
+              'Content-Type': 'application/pdf',
+              'X-File-Name': encodeURIComponent(file.name),
+              'X-Document-Name': encodeURIComponent(body.name),
+              'X-Document-Category': encodeURIComponent(body.category)
+            },
+            body: file
+          }
+        );
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.message || `Error HTTP ${response.status}`);
+      } else {
+        await api(url, { method, body: JSON.stringify(body) });
+      }
       dialog.close();
       showNotice(`${titleMap[kind]} ${record ? 'actualizado' : 'creado'} correctamente.`);
       await loadView();
@@ -515,7 +546,7 @@ function tableConfigForForm(kind) {
     ['contractId', 'Contrato asociado', 'contract-select', true],
     ['name', 'Nombre del documento', 'text', true, null, true],
     ['category', 'Categoría', 'text', true],
-    ['fileName', 'Nombre del archivo (referencia)', 'text'],
+    ['file', 'Archivo PDF (máximo 5 MB)', 'file', false, null, true],
     ['status', 'Estado', 'select', true, ['pendiente', 'aprobado', 'rechazado']],
     ['notes', 'Observaciones', 'textarea', false, null, true]
   ];
@@ -527,6 +558,26 @@ function tableConfigForForm(kind) {
     ['active', 'Cuenta activa', 'select', true, ['true', 'false']]
   ];
   return { clients: clientFields, contracts: contractFields, documents: documentFields, users: userFields }[kind];
+}
+
+async function downloadDocument(record) {
+  try {
+    const response = await fetch(record.downloadUrl, {
+      headers: { Authorization: `Bearer ${state.token}` }
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.message || `Error HTTP ${response.status}`);
+    }
+    const link = document.createElement('a');
+    const blobUrl = URL.createObjectURL(await response.blob());
+    link.href = blobUrl;
+    link.download = record.fileName;
+    link.click();
+    URL.revokeObjectURL(blobUrl);
+  } catch (error) {
+    showNotice(error.message, true);
+  }
 }
 
 async function updateUserActive(record) {
