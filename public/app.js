@@ -6,6 +6,9 @@ const state = {
   clientPage: 1,
   clientLimit: 50,
   clientPagination: { total: 0, page: 1, limit: 50, offset: 0, totalPages: 0 },
+  auditKind: 'events',
+  auditSeverity: '',
+  auditType: '',
   editingId: null,
   noticeTimer: null
 };
@@ -133,7 +136,18 @@ async function loadView() {
     renderTable(state.view, state.records);
     return;
   }
-  state.records = await api(routes[state.view]);
+  if (state.view === 'audit') {
+    const params = new URLSearchParams({ kind: state.auditKind });
+    if (state.auditKind === 'alerts' && state.auditSeverity) {
+      params.set('severity', state.auditSeverity);
+    }
+    if (state.auditKind === 'alerts' && state.auditType) {
+      params.set('type', state.auditType);
+    }
+    state.records = await api(`${routes.audit}?${params}`);
+  } else {
+    state.records = await api(routes[state.view]);
+  }
   renderTable(state.view, state.records);
 }
 
@@ -272,10 +286,10 @@ function renderTable(kind, records) {
       cells: (record) => [
         formatDateTime(record.created_at),
         record.actor_email,
-        record.action,
-        record.entity,
-        record.entity_id || '—',
-        JSON.stringify(record.details || {})
+        record.alert_type ? `${record.severity} · ${record.alert_type}` : record.action,
+        record.alert_type ? record.route : record.entity,
+        record.alert_type ? record.id : (record.entity_id || '—'),
+        record.alert_type ? record.message : JSON.stringify(record.details || {})
       ],
       readonly: true
     }
@@ -286,6 +300,51 @@ function renderTable(kind, records) {
   add(titleArea, 'h2', '', `${config.headers[0]}${kind === 'clients' ? ' registrados' : ''}`);
   add(titleArea, 'p', '', config.subtitle);
   const actions = add(toolbar, 'div', 'toolbar-actions');
+  if (kind === 'audit') {
+    const kindFilter = add(actions, 'select', 'audit-filter');
+    kindFilter.setAttribute('aria-label', 'Filtrar tipo de auditoría');
+    [
+      ['events', 'Eventos'],
+      ['alerts', 'Alertas de seguridad']
+    ].forEach(([value, label]) => {
+      const option = add(kindFilter, 'option', '', label);
+      option.value = value;
+      option.selected = state.auditKind === value;
+    });
+    kindFilter.addEventListener('change', () => {
+      state.auditKind = kindFilter.value;
+      state.auditSeverity = '';
+      state.auditType = '';
+      loadView().catch((error) => showNotice(error.message, true));
+    });
+    if (state.auditKind === 'alerts') {
+      const severityFilter = add(actions, 'select', 'audit-filter');
+      severityFilter.setAttribute('aria-label', 'Filtrar severidad');
+      [['', 'Todas las severidades'], ['baja', 'Baja'], ['media', 'Media'], ['alta', 'Alta'], ['crítica', 'Crítica']]
+        .forEach(([value, label]) => {
+          const option = add(severityFilter, 'option', '', label);
+          option.value = value;
+          option.selected = state.auditSeverity === value;
+        });
+      severityFilter.addEventListener('change', () => {
+        state.auditSeverity = severityFilter.value;
+        loadView().catch((error) => showNotice(error.message, true));
+      });
+      const alertTypeFilter = add(actions, 'select', 'audit-filter');
+      alertTypeFilter.setAttribute('aria-label', 'Filtrar tipo de alerta');
+      [['', 'Todos los tipos'], ['login_failed', 'Inicio fallido repetido'], ['rate_limited', 'Límite excedido'],
+        ['access_denied', 'Acceso denegado'], ['invalid_token', 'Token inválido'], ['token_expired', 'Token expirado']]
+        .forEach(([value, label]) => {
+          const option = add(alertTypeFilter, 'option', '', label);
+          option.value = value;
+          option.selected = state.auditType === value;
+        });
+      alertTypeFilter.addEventListener('change', () => {
+        state.auditType = alertTypeFilter.value;
+        loadView().catch((error) => showNotice(error.message, true));
+      });
+    }
+  }
   const search = add(actions, 'input', 'search-input');
   search.type = 'search';
   search.placeholder = 'Buscar...';

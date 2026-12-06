@@ -127,3 +127,20 @@ CREATE INDEX IF NOT EXISTS idx_contracts_client_id ON contracts(client_id);
 CREATE INDEX IF NOT EXISTS idx_clients_empresa_id ON clients(empresa_id);
 CREATE INDEX IF NOT EXISTS idx_documents_contract_id ON documents(contract_id);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS security_alerts (
+  id BIGSERIAL PRIMARY KEY,
+  alert_type VARCHAR(32) NOT NULL,
+  severity VARCHAR(12) NOT NULL CHECK (severity IN ('baja', 'media', 'alta', 'crítica')),
+  actor_email VARCHAR(254) NOT NULL,
+  message VARCHAR(240) NOT NULL,
+  route VARCHAR(240) NOT NULL,
+  details JSONB NOT NULL DEFAULT '{}'::jsonb,
+  dedupe_key VARCHAR(160) NOT NULL UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_security_alerts_created_at
+  ON security_alerts(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_security_alerts_type_severity
+  ON security_alerts(alert_type, severity);

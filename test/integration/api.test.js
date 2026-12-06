@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const request = require('supertest');
+const jwt = require('jsonwebtoken');
 const { PostgresRateLimitStore } = require('../../src/postgres-rate-limit-store');
 require('dotenv').config();
 const testDocumentStorage = path.join(os.tmpdir(), `atlas-test-documents-${process.pid}`);
@@ -339,6 +340,55 @@ test('API CRUD, roles, data protection and audit trail', { skip: !configured }, 
     password: 'Integration2026!'
   });
   assert.equal(editorLogin.status, 200);
+  const invalidToken = await request(app).get('/api/clients')
+    .set('Authorization', 'Bearer invalid-token');
+  assert.equal(invalidToken.status, 401);
+  const expiredToken = jwt.sign({ id: 1 }, process.env.JWT_SECRET, {
+    issuer: 'atlas',
+    audience: 'atlas-web',
+    expiresIn: -1
+  });
+  const expiredSession = await request(app).get('/api/clients')
+    .set('Authorization', `Bearer ${expiredToken}`);
+  assert.equal(expiredSession.status, 401);
+
+  const repeatedFailureEmail = `repeated-${Date.now()}@example.test`;
+  const repeatedFailureIp = `10.249.${randomBytes(2).readUInt8(0)}.${randomBytes(2).readUInt8(1)}`;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const failedLogin = await request(app).post('/api/auth/login')
+      .set('X-Forwarded-For', repeatedFailureIp)
+      .send({ email: repeatedFailureEmail, password: 'Incorrecta2026!' });
+    assert.equal(failedLogin.status, 401);
+  }
+  const limitedLoginIp = `10.248.${randomBytes(2).readUInt8(0)}.${randomBytes(2).readUInt8(1)}`;
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const failedLogin = await request(app).post('/api/auth/login')
+      .set('X-Forwarded-For', limitedLoginIp)
+      .send({ email: repeatedFailureEmail, password: 'Incorrecta2026!' });
+    assert.equal(failedLogin.status, 401);
+  }
+  const rateLimitedLogin = await request(app).post('/api/auth/login')
+    .set('X-Forwarded-For', limitedLoginIp)
+    .send({ email: repeatedFailureEmail, password: 'Incorrecta2026!' });
+  assert.equal(rateLimitedLogin.status, 429);
+
+  const loginAlerts = await request(app).get('/api/audit?kind=alerts&type=login_failed&severity=alta')
+    .set('Authorization', `Bearer ${adminToken}`);
+  assert.equal(loginAlerts.status, 200);
+  assert.ok(loginAlerts.body.some((alert) => alert.actor_email === repeatedFailureEmail));
+  const rateLimitAlerts = await request(app).get('/api/audit?kind=alerts&type=rate_limited')
+    .set('Authorization', `Bearer ${adminToken}`);
+  assert.equal(rateLimitAlerts.status, 200);
+  assert.ok(rateLimitAlerts.body.some((alert) => alert.alert_type === 'rate_limited'));
+  const invalidTokenAlerts = await request(app).get('/api/audit?kind=alerts&type=invalid_token')
+    .set('Authorization', `Bearer ${adminToken}`);
+  assert.ok(invalidTokenAlerts.body.length > 0);
+  const expiredTokenAlerts = await request(app).get('/api/audit?kind=alerts&type=token_expired')
+    .set('Authorization', `Bearer ${adminToken}`);
+  assert.ok(expiredTokenAlerts.body.length > 0);
+  const invalidAlertFilter = await request(app).get('/api/audit?kind=alerts&severity=critical')
+    .set('Authorization', `Bearer ${adminToken}`);
+  assert.equal(invalidAlertFilter.status, 400);
   const forbiddenOpposition = await request(app).post(`/api/clients/${clientId}/opposition`)
     .set('Authorization', `Bearer ${editorLogin.body.token}`)
     .send({ reason: 'No autorizado.' });
@@ -359,6 +409,10 @@ test('API CRUD, roles, data protection and audit trail', { skip: !configured }, 
     .set('Authorization', `Bearer ${editorLogin.body.token}`)
     .send({ name: 'No permitido', company: 'Empresa', email: 'blocked@example.cl' });
   assert.equal(forbidden.status, 403);
+  const editorDeniedAlerts = await request(app)
+    .get('/api/audit?kind=alerts&type=access_denied')
+    .set('Authorization', `Bearer ${adminToken}`);
+  assert.ok(editorDeniedAlerts.body.some((alert) => alert.actor_email === createdEmail));
 
     const editorRead = await request(app).get('/api/clients')
       .set('Authorization', `Bearer ${editorLogin.body.token}`);

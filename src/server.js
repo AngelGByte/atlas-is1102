@@ -1,6 +1,7 @@
 require('dotenv').config();
 
 const cluster = require('node:cluster');
+const { createHmac } = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -241,7 +242,15 @@ const authenticate = asyncRoute(async (req, res, next) => {
   let claims;
   try {
     claims = jwt.verify(match[1], process.env.JWT_SECRET, { issuer: 'atlas', audience: 'atlas-web' });
-  } catch {
+  } catch (error) {
+    await recordSecurityAlert(pool, req, {
+      type: error.name === 'TokenExpiredError' ? 'token_expired' : 'invalid_token',
+      severity: 'media',
+      message: error.name === 'TokenExpiredError'
+        ? 'Se rechazó una sesión expirada.'
+        : 'Se rechazó un token inválido.',
+      details: { reason: error.name }
+    });
     return res.status(401).json({ message: 'La sesión es inválida o expiró.' });
   }
   const result = await pool.query(
@@ -261,7 +270,16 @@ const authenticate = asyncRoute(async (req, res, next) => {
 
 function requireAdmin(req, res, next) {
   if (req.auth.role !== 'admin') {
-    return res.status(403).json({ message: 'Esta operación requiere el rol administrador.' });
+    recordSecurityAlert(pool, req, {
+      type: 'access_denied',
+      severity: 'media',
+      actorEmail: req.auth.email,
+      message: 'Se rechazó una operación por falta de permisos.',
+      details: { role: req.auth.role }
+    }).then(() => {
+      res.status(403).json({ message: 'Esta operación requiere el rol administrador.' });
+    }).catch(next);
+    return;
   }
   return next();
 }
@@ -271,6 +289,28 @@ async function recordAudit(db, req, action, entity, entityId, details = {}) {
     `INSERT INTO audit_logs (actor_id, actor_email, action, entity, entity_id, details)
      VALUES ($1, $2, $3, $4, $5, $6)`,
     [req.auth.id, req.auth.email, action, entity, entityId || null, details]
+  );
+}
+
+async function recordSecurityAlert(db, req, {
+  type,
+  severity,
+  actorEmail = 'anónimo',
+  message,
+  details = {},
+  dedupeWindowMs = 5 * 60 * 1000
+}) {
+  const bucket = Math.floor(Date.now() / dedupeWindowMs);
+  const subject = createHmac('sha256', process.env.JWT_SECRET)
+    .update(`${actorEmail}|${req.ip}|${req.method}|${req.path}`)
+    .digest('hex');
+  const dedupeKey = `${type}:${subject}:${bucket}`;
+  await db.query(
+    `INSERT INTO security_alerts
+      (alert_type, severity, actor_email, message, route, details, dedupe_key)
+     VALUES ($1,$2,$3,$4,$5,$6,$7)
+     ON CONFLICT (dedupe_key) DO NOTHING`,
+    [type, severity, actorEmail, message, `${req.method} ${req.path}`.slice(0, 240), details, dedupeKey]
   );
 }
 
@@ -329,7 +369,21 @@ app.post('/api/auth/login', rateLimit({
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   store: loginRateLimitStore,
-  message: { message: 'Demasiados intentos. Espera 15 minutos e inténtalo nuevamente.' }
+  message: { message: 'Demasiados intentos. Espera 15 minutos e inténtalo nuevamente.' },
+  handler: (req, res, next, options) => {
+    const actorEmail = typeof req.body?.email === 'string'
+      ? req.body.email.trim().toLowerCase().slice(0, 254)
+      : 'desconocido';
+    recordSecurityAlert(pool, req, {
+      type: 'rate_limited',
+      severity: 'alta',
+      actorEmail,
+      message: 'Se bloqueó temporalmente el acceso por exceso de intentos.',
+      details: { limit: options.limit, windowMs: options.windowMs }
+    }).then(() => {
+      res.status(options.statusCode).json(options.message);
+    }).catch(next);
+  }
 }), asyncRoute(async (req, res) => {
   const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
@@ -342,6 +396,30 @@ app.post('/api/auth/login', rateLimit({
   );
   const user = result.rows[0];
   if (!user || !user.active || !(await bcrypt.compare(password, user.password_hash))) {
+    const actorEmail = email || 'desconocido';
+    await inTransaction(async (db) => {
+      await db.query(
+        `INSERT INTO audit_logs (actor_id, actor_email, action, entity, entity_id, details)
+         VALUES (NULL, $1, 'login_failed', 'users', NULL, '{"result":"failure"}')`,
+        [actorEmail]
+      );
+      const recentFailures = await db.query(
+        `SELECT COUNT(*)::int AS count FROM audit_logs
+         WHERE actor_email=$1 AND action='login_failed'
+           AND created_at >= NOW() - INTERVAL '15 minutes'`,
+        [actorEmail]
+      );
+      if (recentFailures.rows[0].count >= 5) {
+        await recordSecurityAlert(db, req, {
+          type: 'login_failed',
+          severity: 'alta',
+          actorEmail,
+          message: 'Se detectaron múltiples intentos de inicio de sesión fallidos.',
+          details: { count: recentFailures.rows[0].count, windowMinutes: 15 },
+          dedupeWindowMs: 15 * 60 * 1000
+        });
+      }
+    });
     return res.status(401).json({ message: 'Credenciales inválidas.' });
   }
   const token = jwt.sign(
@@ -882,6 +960,39 @@ app.patch('/api/users/:id', requireAdmin, asyncRoute(async (req, res) => {
 }));
 
 app.get('/api/audit', requireAdmin, asyncRoute(async (req, res) => {
+  const kind = req.query.kind || 'events';
+  if (!['events', 'alerts'].includes(kind)) {
+    return res.status(400).json({ message: 'Tipo de auditoría inválido.' });
+  }
+  if (kind === 'alerts') {
+    const allowedSeverities = ['baja', 'media', 'alta', 'crítica'];
+    const allowedTypes = ['login_failed', 'rate_limited', 'access_denied', 'invalid_token', 'token_expired'];
+    const severity = req.query.severity;
+    const type = req.query.type;
+    if (severity !== undefined && !allowedSeverities.includes(severity)) {
+      return res.status(400).json({ message: 'Severidad de alerta inválida.' });
+    }
+    if (type !== undefined && !allowedTypes.includes(type)) {
+      return res.status(400).json({ message: 'Tipo de alerta inválido.' });
+    }
+    const conditions = [];
+    const values = [];
+    if (severity) {
+      values.push(severity);
+      conditions.push(`severity=$${values.length}`);
+    }
+    if (type) {
+      values.push(type);
+      conditions.push(`alert_type=$${values.length}`);
+    }
+    const result = await pool.query(
+      `SELECT id, actor_email, alert_type, severity, message, route, details, created_at
+       FROM security_alerts${conditions.length ? ` WHERE ${conditions.join(' AND ')}` : ''}
+       ORDER BY created_at DESC LIMIT 200`,
+      values
+    );
+    return res.json(result.rows);
+  }
   const result = await pool.query(
     `SELECT id, actor_email, action, entity, entity_id, details, created_at
      FROM audit_logs ORDER BY created_at DESC LIMIT 200`
