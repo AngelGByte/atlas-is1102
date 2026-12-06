@@ -101,7 +101,8 @@ test('TC-01 Login inválido y luego válido (CP-AUT-01/02)', async ({ browser })
 
 test('TC-02 Crear cliente y mostrar solo los últimos cuatro dígitos (CP-CLI-01/02)', async ({ browser }) => {
   await recordedFlow(browser, 'TC-02', async (page) => {
-    await signIn(page, process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD);
+    const token = await signIn(page, process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD);
+    const email = `tc02-${Date.now()}@example.cl`;
     await openClients(page);
     await page.getByRole('button', { name: /Nuevo/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Nuevo cliente' });
@@ -109,20 +110,28 @@ test('TC-02 Crear cliente y mostrar solo los últimos cuatro dígitos (CP-CLI-01
     await page.locator('#field-name').fill('Cliente Prueba TC02');
     await page.locator('#field-company').fill('Empresa Demo');
     await page.locator('#field-rut').fill('76.123.456-7');
-    await page.locator('#field-email').fill('tc02@example.cl');
+    await page.locator('#field-email').fill(email);
     await page.locator('#field-phone').fill('+56911112222');
+    await page.locator('#field-address').fill('Av. Sintética 123, Santiago');
     await page.locator('#field-riskLevel').selectOption('medio');
     await page.locator('#field-status').selectOption('activo');
     await page.locator('#field-bankAccount').fill('001234567890');
     await page.locator('#field-bankAccount').evaluate((input) => { input.type = 'password'; });
     await screenshot(page, 'TC-02_pasos.png');
+    const createResponsePromise = page.waitForResponse((response) =>
+      response.url().endsWith('/api/clients') && response.request().method() === 'POST'
+    );
     await page.getByRole('button', { name: 'Crear registro' }).click();
+    const createResponse = await createResponsePromise;
+    expect(createResponse.status()).toBe(201);
+    const clientId = (await createResponse.json()).id;
     await expect(dialog).not.toBeVisible();
-    const row = page.getByRole('row').filter({ hasText: 'tc02@example.cl' });
+    const row = page.getByRole('row').filter({ hasText: email });
     await expect(row).toBeVisible();
     await expect(row).toContainText('•••• 7890');
     await expect(row).not.toContainText('001234567890');
     await screenshot(page, 'TC-02_resultado.png');
+    await apiRequest(page, token, 'DELETE', `/api/clients/${clientId}`);
   });
 });
 
