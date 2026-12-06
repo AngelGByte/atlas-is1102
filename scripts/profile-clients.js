@@ -6,7 +6,7 @@ const { decryptValue } = require('../src/crypto');
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 const fullList = process.argv.includes('--full');
-const query = `SELECT id, name_enc, company_enc, rut_enc, email_enc, phone_enc,
+const query = `SELECT id, name_enc, company_enc, rut_enc, address_enc, email_enc, phone_enc,
                       risk_level, status, bank_account_enc, blocked,
                       COUNT(*) OVER() AS total_count
                FROM clients WHERE blocked=FALSE
@@ -20,6 +20,7 @@ function mapClient(row) {
     name: decryptValue(row.name_enc),
     company: decryptValue(row.company_enc),
     rut: decryptValue(row.rut_enc),
+    address: decryptValue(row.address_enc) || '',
     email: decryptValue(row.email_enc),
     phone: decryptValue(row.phone_enc),
     riskLevel: row.risk_level,

@@ -1,0 +1,15 @@
+WARN StatusConsoleListener The use of package scanning to locate plugins is deprecated and will be removed in a future release
+WARN StatusConsoleListener The use of package scanning to locate plugins is deprecated and will be removed in a future release
+WARN StatusConsoleListener The use of package scanning to locate plugins is deprecated and will be removed in a future release
+WARN StatusConsoleListener The use of package scanning to locate plugins is deprecated and will be removed in a future release
+Creating summariser <summary>
+Created the tree successfully using jmeter\atlas-load-test.jmx
+Starting standalone test @ 2026 Dec 5 23:05:33 CLST (1796522733704)
+Waiting for possible Shutdown/StopTestNow/HeapDump/ThreadDump message on port 4445
+summary +   1378 in 00:00:25 =   54,9/s Avg:   407 Min:    21 Max:  1641 Err:     0 (0,00%) Active: 167 Started: 167 Finished: 0
+summary +   2598 in 00:00:30 =   86,6/s Avg:  1246 Min:   399 Max:  2220 Err:     0 (0,00%) Active: 200 Started: 200 Finished: 0
+summary =   3976 in 00:00:55 =   72,2/s Avg:   955 Min:    21 Max:  2220 Err:     0 (0,00%)
+summary +    537 in 00:00:06 =   83,0/s Avg:  1331 Min:   691 Max:  2404 Err:     0 (0,00%) Active: 0 Started: 200 Finished: 200
+summary =   4513 in 00:01:02 =   73,3/s Avg:  1000 Min:    21 Max:  2404 Err:     0 (0,00%)
+Tidying up ...    @ 2026 Dec 5 23:06:36 CLST (1796522796474)
+... end of run

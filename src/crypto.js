@@ -1,11 +1,19 @@
 const { createCipheriv, createDecipheriv, createHash, randomBytes } = require('node:crypto');
 
+let cachedSecret;
+let cachedKey;
+
 function getEncryptionKey(secret = process.env.DATA_ENCRYPTION_SECRET) {
   if (!secret || secret.length < 24) {
     throw new Error('DATA_ENCRYPTION_SECRET must contain at least 24 characters.');
   }
 
-  return createHash('sha256').update(secret, 'utf8').digest();
+  if (secret !== cachedSecret) {
+    cachedSecret = secret;
+    cachedKey = createHash('sha256').update(secret, 'utf8').digest();
+  }
+
+  return Buffer.from(cachedKey);
 }
 
 function encryptValue(value, secret) {
