@@ -276,3 +276,34 @@ test('TC-06 La auditoría muestra actor, fecha y eventos anteriores (CP-AUD-01)'
     await screenshot(page, 'TC-06_resultado.png');
   });
 });
+
+test('EFT-04 La búsqueda filtra como texto y no ejecuta consultas SQL', async ({ page }) => {
+  const token = await signIn(page, process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD);
+  const email = `eft04-${Date.now()}@example.test`;
+  const created = await apiRequest(page, token, 'POST', '/api/clients', {
+    name: 'Cliente de búsqueda EFT-04',
+    company: 'Empresa sintética EFT-04',
+    email,
+    address: 'Dirección de prueba 45'
+  });
+  expect(created.status).toBe(201);
+  const clientId = JSON.parse(created.body).id;
+
+  let clientListRequests = 0;
+  page.on('request', (request) => {
+    if (request.url().includes('/api/clients?limit=')) clientListRequests += 1;
+  });
+  try {
+    await openClients(page);
+    const search = page.getByRole('searchbox', { name: 'Buscar en esta página' });
+    await search.fill(email);
+    await expect(page.getByRole('row').filter({ hasText: email })).toBeVisible();
+    const requestCountAfterSearch = clientListRequests;
+
+    await search.fill("' OR '1'='1");
+    await expect(page.getByText('No hay coincidencias.')).toBeVisible();
+    expect(clientListRequests).toBe(requestCountAfterSearch);
+  } finally {
+    await apiRequest(page, token, 'DELETE', `/api/clients/${clientId}`);
+  }
+});
