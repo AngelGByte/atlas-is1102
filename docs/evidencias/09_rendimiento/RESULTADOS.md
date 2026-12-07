@@ -101,6 +101,50 @@ latencia a la caché de clave. Los errores HTTP permanecieron en cero.
 - El código de prueba k6 es [`scripts/k6-clients.js`](../../../scripts/k6-clients.js);
   el plan JMeter es [`jmeter/atlas-load-test.jmx`](../../../jmeter/atlas-load-test.jmx).
 
+## Comparación controlada main vs. `eft-caso-a`
+
+**Ejecución:** 2026-12-06. Imagen `main` commit `50d1cf5` y rama commit `35e8ba9`;
+500 clientes sintéticos en el mismo volumen PostgreSQL; Node 22 + PostgreSQL 16 en Docker;
+2 CPU para Atlas, 2 workers, pool 10. Aplicación y base de datos se reiniciaron antes de
+cada corrida; se efectuó un login sintético y el token permaneció solo en memoria. El
+tráfico medido fue de lectura del listado; cada login puede agregar su evento de auditoría.
+k6 y JMeter corrieron secuencialmente en el mismo equipo.
+
+### 150 usuarios — tres corridas por combinación
+
+| Revisión | Herramienta | P95 por corrida (ms) | Mediana P95 (ms) | P99 por corrida (ms) | Mediana P99 (ms) | Throughput mediano (req/s) | CPU mediana (%) | Errores HTTP |
+|---|---|---|---:|---|---:|---:|---:|---:|
+| main (`50d1cf5`) | k6 | 287; 84,82; 172,94 | 172,94 | 724,48; 252,76; 410,87 | 410,87 | 109,22 | 87,92 | 0 |
+| `eft-caso-a` (`35e8ba9`) | k6 | 68,35; 28,94; 21,47 | 28,94 | 154,14; 76,96; 54,32 | 76,96 | 111,09 | 70,31 | 0 |
+| main (`50d1cf5`) | JMeter | 117; 417; 164 | 164 | 445; 895; 330 | 445 | 109,15 | 94,86 | 0 |
+| `eft-caso-a` (`35e8ba9`) | JMeter | 44; 25; 24 | 25 | 97; 206; 59 | 97 | 111,88 | 66,30 | 0 |
+
+La rama muestra menores medianas de latencia P95 y P99 que `main` a 150 usuarios en esta
+matriz; aun así, hay variabilidad en `main`. Las mediciones k6 del baseline tuvieron P95
+de 287 y 172,94 ms en dos de tres corridas; JMeter tuvo un P95 de 417 ms en una corrida.
+Por tanto, la mediana resume tres observaciones y no elimina los valores que excedieron
+300 ms.
+
+### 200 usuarios — tres corridas válidas por combinación
+
+| Revisión | Herramienta | P95 por corrida (ms) | Mediana P95 (ms) | P99 por corrida (ms) | Mediana P99 (ms) | Throughput mediano (req/s) | CPU mediana (%) | Errores HTTP |
+|---|---|---|---:|---|---:|---:|---:|---:|
+| main (`50d1cf5`) | k6 | 107,50; 44,78; 169,23 | 107,50 | 666,22; 160,01; 383,16 | 383,16 | 145,20 | 121,87 | 0 |
+| `eft-caso-a` (`35e8ba9`) | k6 | 35,91; 16,07; 22,58 | 22,58 | 175,43; 54,01; 57,99 | 57,99 | 148,82 | 89,69 | 0 |
+| main (`50d1cf5`) | JMeter | 224; 93; 74 | 93 | 370; 257; 225 | 257 | 146,71 | 113,03 | 0 |
+| `eft-caso-a` (`35e8ba9`) | JMeter | 90; 84; 29 | 84 | 264; 169; 58 | 169 | 147,17 | 98,38 | 0 |
+
+Las tres corridas válidas de cada herramienta y revisión cumplieron P95 <300 ms y no
+registraron errores HTTP. La rama tuvo menor mediana P95/P99 y CPU que `main` en esta
+matriz; a 200 usuarios la mejora de throughput fue pequeña. P99 de k6 en `main` conserva
+dos colas largas (666,22 y 383,16 ms), aunque el P95 cumplió el criterio.
+
+**Intento adicional no contabilizado:** un primer intento de `main`/k6/200 cruzó el umbral
+`http_req_duration p(95)<300`; PowerShell convirtió el mensaje de stderr de k6 en error
+antes de guardar la salida/percentil. Se preservó como `*_run2_interrupted_*` y se repitió
+la corrida; la corrida válida 2 registró P95 44,78 ms. No se asigna un percentil al intento
+interrumpido.
+
 ## Comparación EP5
 
 EP5 informó a 200 usuarios k6 P95 419,92 ms y JMeter 154 ms, con una advertencia de
