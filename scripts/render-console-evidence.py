@@ -8,6 +8,15 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 
+def resolve_evidence_path(path: Path, evidence_root: Path) -> Path:
+    resolved = path.resolve()
+    try:
+        resolved.relative_to(evidence_root)
+    except ValueError as error:
+        raise ValueError("Source and destination must be inside docs/evidencias.") from error
+    return resolved
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("source", type=Path)
@@ -16,7 +25,18 @@ def main() -> None:
     parser.add_argument("--width", type=int, default=1600)
     args = parser.parse_args()
 
-    text = args.source.read_text(encoding="utf-8", errors="replace")
+    evidence_root = (Path(__file__).resolve().parents[1] / "docs" / "evidencias").resolve()
+    try:
+        source = resolve_evidence_path(args.source, evidence_root)
+        destination = resolve_evidence_path(args.destination, evidence_root)
+    except ValueError as error:
+        parser.error(str(error))
+    if source == destination:
+        parser.error("Source and destination must be different files.")
+    if not source.is_file():
+        parser.error("Source must be an existing evidence file.")
+
+    text = source.read_text(encoding="utf-8", errors="replace")
     font_candidates = [
         Path("C:/Windows/Fonts/consola.ttf"),
         Path("C:/Windows/Fonts/lucon.ttf"),
@@ -56,8 +76,8 @@ def main() -> None:
         draw.text((32, y), line, font=font, fill="#d9e2ec")
         y += line_height
 
-    args.destination.parent.mkdir(parents=True, exist_ok=True)
-    image.save(args.destination, format="PNG", optimize=True)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    image.save(destination, format="PNG", optimize=True)
 
 
 if __name__ == "__main__":
