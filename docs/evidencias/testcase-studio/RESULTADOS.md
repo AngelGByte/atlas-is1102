@@ -36,19 +36,27 @@ grabación de TestCase Studio.
 
 ## Evidencia externa
 
-### SonarCloud — referencia histórica de `main`
+### SonarCloud — `main`
 
-- La captura archivada corresponde a un análisis histórico: Quality Gate OK, 0 issues abiertos, commit `d1f0be62d2f9ad2132a5a419c6e03b939d6b2c5a`, análisis 2026-11-24 04:51:17 UTC.
-- No se ha obtenido un panel actualizado para el `main` actual; el run de CI del 2026-12-05 omitió explícitamente SonarCloud por falta de secretos configurados.
-- `SONAR_main.png` y `SONAR_main_commit.png` son referencias históricas y no acreditan el estado actual.
+- El panel capturado el 2026-12-07 mostró Quality Gate **Passed** y **0 issues** abiertos.
+- El análisis más reciente de `main` fue el 2026-12-05 y corresponde al commit
+  `50d1cf5da5a5c623f612d19092d9a2f7208979fd`, verificado por la API pública.
+- Captura: [`SONAR_main_2026-12-07.png`](../12_integracion_continua/SONAR_main_2026-12-07.png).
+  El hash no aparece en el overview; la limitación queda documentada en
+  [`12_integracion_continua/RESULTADOS.md`](../12_integracion_continua/RESULTADOS.md).
 
-### GitHub Actions — último run de `main` consultado el 2026-12-06
+### GitHub Actions — último run de `main` consultado el 2026-12-07
 
 - **Run:** [47471186658](https://github.com/AngelGByte/atlas-is1102/actions/runs/47471186658).
 - **Commit:** `50d1cf5da5a5c623f612d19092d9a2f7208979fd` (`main`).
-- **Estado global:** failure. Los jobs `backup-restore`, `dependency-audit`, `test`, `tls`, `security`, `coverage` y `gitleaks` finalizaron con éxito; `accessibility` falló; el job `sonar` omitió el análisis al no encontrar secretos.
-- El log del job atribuye seis fallos E2E a `ERR_CONNECTION_REFUSED` en `http://localhost:3333/`: la configuración accesible levanta el servidor en `3339`, pero el test funcional incluido por el patrón `**/*.spec.js` fija `3333`. No fue una violación axe. La selección de la configuración se acotó a `accessibility.spec.js`; falta que un nuevo run de CI confirme la corrección.
-- **Captura:** no actualizada. Por indicación del equipo, la carpeta `12_integracion_continua` del Escritorio permanece vacía para que el equipo capture los paneles autenticados manualmente.
+- **Estado global:** failure. `backup-restore`, `dependency-audit`, `test`, `tls`,
+  `security`, `coverage`, `gitleaks` y `sonar` finalizaron con success; `accessibility`
+  falló. El job `sonar` omitió los pasos de análisis por falta de secretos.
+- El log atribuye seis fallos E2E a `ERR_CONNECTION_REFUSED` en `http://localhost:3333/`:
+  el servidor del job se levantó en `3339`. No fue una violación axe. La corrección quedó
+  en EFT-06 y pasó en el run de PR [47738526135](https://github.com/AngelGByte/atlas-is1102/actions/runs/47738526135).
+- Captura: [`ACTIONS_main_2026-12-07.png`](../12_integracion_continua/ACTIONS_main_2026-12-07.png).
+  URL y detalles adicionales: [`12_integracion_continua/RESULTADOS.md`](../12_integracion_continua/RESULTADOS.md).
 
 ## Archivos de evidencia
 
