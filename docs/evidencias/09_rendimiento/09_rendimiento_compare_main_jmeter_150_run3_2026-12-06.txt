@@ -1,0 +1,24 @@
+Revision: main (50d1cf5)
+Dataset: 500 synthetic clients; shared PostgreSQL volume.
+Environment: Docker Node 22 + PostgreSQL 16; app CPU limit 2, WEB_CONCURRENCY=2, pool=10. Restarted DB and app before this run.
+Tool: jmeter; users: 150; run 3/3; 30s ramp-up, 60s load; k6 ramps down for 30s. One login after restart; token remains in process memory.
+Start: 2026-12-06 22:46:16 -03:00
+
+Command: JMeter 5.6.3 -n -t jmeter/atlas-load-test.jmx -JUSERS=150 -JRAMP_UP=30 -JDURATION=60 -JTHINK_TIME_MS=1000 -JBASE_PORT=3340 -l C:\Users\rpg72\atlas-is1102\docs\evidencias\09_rendimiento\09_rendimiento_compare_main_jmeter_150_run3_2026-12-06.jtl -j C:\Users\rpg72\atlas-is1102\docs\evidencias\09_rendimiento\09_rendimiento_compare_main_jmeter_150_run3_2026-12-06.log
+Exit: 0
+WARN StatusConsoleListener The use of package scanning to locate plugins is deprecated and will be removed in a future release
+WARN StatusConsoleListener The use of package scanning to locate plugins is deprecated and will be removed in a future release
+WARN StatusConsoleListener The use of package scanning to locate plugins is deprecated and will be removed in a future release
+WARN StatusConsoleListener The use of package scanning to locate plugins is deprecated and will be removed in a future release
+Creating summariser <summary>
+Created the tree successfully using C:\Users\rpg72\atlas-is1102\jmeter\atlas-load-test.jmx
+Starting standalone test @ 2026 Dec 6 22:46:18 CLST (1796607978438)
+Waiting for possible Shutdown/StopTestNow/HeapDump/ThreadDump message on port 4445
+summary +    252 in 00:00:11 =   23.8/s Avg:    15 Min:     7 Max:   106 Err:     0 (0.00%) Active: 53 Started: 53 Finished: 0
+summary +   3420 in 00:00:30 =  114.2/s Avg:    22 Min:     6 Max:   398 Err:     0 (0.00%) Active: 150 Started: 150 Finished: 0
+summary =   3672 in 00:00:41 =   90.6/s Avg:    22 Min:     6 Max:   398 Err:     0 (0.00%)
+summary +   2790 in 00:00:20 =  141.2/s Avg:    53 Min:     7 Max:   840 Err:     0 (0.00%) Active: 0 Started: 150 Finished: 150
+summary =   6462 in 00:01:00 =  107.2/s Avg:    35 Min:     6 Max:   840 Err:     0 (0.00%)
+Tidying up ...    @ 2026 Dec 6 22:47:19 CLST (1796608039758)
+... end of run
+

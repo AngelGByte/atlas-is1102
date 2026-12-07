@@ -1,6 +1,7 @@
 require('dotenv').config();
 
 const cluster = require('node:cluster');
+const { createHmac } = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -11,6 +12,14 @@ const helmet = require('helmet');
 const jwt = require('jsonwebtoken');
 const { Pool } = require('pg');
 const { decryptValue, encryptValue, getEncryptionKey } = require('./crypto');
+const {
+  createStorageId,
+  decryptFile,
+  encryptFile,
+  getStoragePath,
+  sanitizeFileName,
+  storageDirectory
+} = require('./contract-files');
 const { PostgresRateLimitStore } = require('./postgres-rate-limit-store');
 const DEFAULT_CLIENTS_LIMIT = 50;
 const MAX_CLIENTS_LIMIT = 200;
@@ -42,6 +51,7 @@ const safeClient = (row) => ({
   name: decryptValue(row.name_enc),
   company: decryptValue(row.company_enc),
   rut: decryptValue(row.rut_enc),
+  address: decryptValue(row.address_enc) || '',
   email: decryptValue(row.email_enc),
   phone: decryptValue(row.phone_enc),
   riskLevel: row.risk_level,
@@ -59,6 +69,7 @@ const safeClientListItem = (row) => ({
   name: decryptValue(row.name_enc),
   company: decryptValue(row.company_enc),
   rut: decryptValue(row.rut_enc),
+  address: decryptValue(row.address_enc) || '',
   email: decryptValue(row.email_enc),
   phone: decryptValue(row.phone_enc),
   riskLevel: row.risk_level,
@@ -96,6 +107,8 @@ const safeDocument = (row) => ({
   name: row.name,
   category: row.category,
   fileName: row.file_name,
+  hasFile: Boolean(row.storage_id),
+  downloadUrl: row.storage_id ? `/api/documents/${row.id}/file` : null,
   status: row.status,
   notes: row.notes,
   createdAt: row.created_at
@@ -229,7 +242,15 @@ const authenticate = asyncRoute(async (req, res, next) => {
   let claims;
   try {
     claims = jwt.verify(match[1], process.env.JWT_SECRET, { issuer: 'atlas', audience: 'atlas-web' });
-  } catch {
+  } catch (error) {
+    await recordSecurityAlert(pool, req, {
+      type: error.name === 'TokenExpiredError' ? 'token_expired' : 'invalid_token',
+      severity: 'media',
+      message: error.name === 'TokenExpiredError'
+        ? 'Se rechazó una sesión expirada.'
+        : 'Se rechazó un token inválido.',
+      details: { reason: error.name }
+    });
     return res.status(401).json({ message: 'La sesión es inválida o expiró.' });
   }
   const result = await pool.query(
@@ -249,7 +270,16 @@ const authenticate = asyncRoute(async (req, res, next) => {
 
 function requireAdmin(req, res, next) {
   if (req.auth.role !== 'admin') {
-    return res.status(403).json({ message: 'Esta operación requiere el rol administrador.' });
+    recordSecurityAlert(pool, req, {
+      type: 'access_denied',
+      severity: 'media',
+      actorEmail: req.auth.email,
+      message: 'Se rechazó una operación por falta de permisos.',
+      details: { role: req.auth.role }
+    }).then(() => {
+      res.status(403).json({ message: 'Esta operación requiere el rol administrador.' });
+    }).catch(next);
+    return;
   }
   return next();
 }
@@ -259,6 +289,28 @@ async function recordAudit(db, req, action, entity, entityId, details = {}) {
     `INSERT INTO audit_logs (actor_id, actor_email, action, entity, entity_id, details)
      VALUES ($1, $2, $3, $4, $5, $6)`,
     [req.auth.id, req.auth.email, action, entity, entityId || null, details]
+  );
+}
+
+async function recordSecurityAlert(db, req, {
+  type,
+  severity,
+  actorEmail = 'anónimo',
+  message,
+  details = {},
+  dedupeWindowMs = 5 * 60 * 1000
+}) {
+  const bucket = Math.floor(Date.now() / dedupeWindowMs);
+  const subject = createHmac('sha256', process.env.JWT_SECRET)
+    .update(`${actorEmail}|${req.ip}|${req.method}|${req.path}`)
+    .digest('hex');
+  const dedupeKey = `${type}:${subject}:${bucket}`;
+  await db.query(
+    `INSERT INTO security_alerts
+      (alert_type, severity, actor_email, message, route, details, dedupe_key)
+     VALUES ($1,$2,$3,$4,$5,$6,$7)
+     ON CONFLICT (dedupe_key) DO NOTHING`,
+    [type, severity, actorEmail, message, `${req.method} ${req.path}`.slice(0, 240), details, dedupeKey]
   );
 }
 
@@ -292,7 +344,13 @@ async function assertClientEditable(db, clientId) {
 }
 
 app.disable('x-powered-by');
-app.use(helmet());
+const contentSecurityPolicyDirectives = {
+  ...helmet.contentSecurityPolicy.getDefaultDirectives()
+};
+if (process.env.NODE_ENV !== 'production') {
+  contentSecurityPolicyDirectives['upgrade-insecure-requests'] = null;
+}
+app.use(helmet({ contentSecurityPolicy: { directives: contentSecurityPolicyDirectives } }));
 app.use(express.json({ limit: '100kb', type: 'application/json' }));
 app.use(express.static(path.join(__dirname, '..', 'public'), { index: false, maxAge: '1h' }));
 
@@ -304,6 +362,7 @@ const validateNumericId = (req, res, next, id) => {
 };
 app.param('id', validateNumericId);
 app.param('oppositionId', validateNumericId);
+app.param('contractId', validateNumericId);
 
 app.get('/api/health', asyncRoute(async (req, res) => {
   await pool.query('SELECT 1');
@@ -316,7 +375,21 @@ app.post('/api/auth/login', rateLimit({
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   store: loginRateLimitStore,
-  message: { message: 'Demasiados intentos. Espera 15 minutos e inténtalo nuevamente.' }
+  message: { message: 'Demasiados intentos. Espera 15 minutos e inténtalo nuevamente.' },
+  handler: (req, res, next, options) => {
+    const actorEmail = typeof req.body?.email === 'string'
+      ? req.body.email.trim().toLowerCase().slice(0, 254)
+      : 'desconocido';
+    recordSecurityAlert(pool, req, {
+      type: 'rate_limited',
+      severity: 'alta',
+      actorEmail,
+      message: 'Se bloqueó temporalmente el acceso por exceso de intentos.',
+      details: { limit: options.limit, windowMs: options.windowMs }
+    }).then(() => {
+      res.status(options.statusCode).json(options.message);
+    }).catch(next);
+  }
 }), asyncRoute(async (req, res) => {
   const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
@@ -329,6 +402,30 @@ app.post('/api/auth/login', rateLimit({
   );
   const user = result.rows[0];
   if (!user || !user.active || !(await bcrypt.compare(password, user.password_hash))) {
+    const actorEmail = email || 'desconocido';
+    await inTransaction(async (db) => {
+      await db.query(
+        `INSERT INTO audit_logs (actor_id, actor_email, action, entity, entity_id, details)
+         VALUES (NULL, $1, 'login_failed', 'users', NULL, '{"result":"failure"}')`,
+        [actorEmail]
+      );
+      const recentFailures = await db.query(
+        `SELECT COUNT(*)::int AS count FROM audit_logs
+         WHERE actor_email=$1 AND action='login_failed'
+           AND created_at >= NOW() - INTERVAL '15 minutes'`,
+        [actorEmail]
+      );
+      if (recentFailures.rows[0].count >= 5) {
+        await recordSecurityAlert(db, req, {
+          type: 'login_failed',
+          severity: 'alta',
+          actorEmail,
+          message: 'Se detectaron múltiples intentos de inicio de sesión fallidos.',
+          details: { count: recentFailures.rows[0].count, windowMinutes: 15 },
+          dedupeWindowMs: 15 * 60 * 1000
+        });
+      }
+    });
     return res.status(401).json({ message: 'Credenciales inválidas.' });
   }
   const token = jwt.sign(
@@ -381,7 +478,7 @@ app.get('/api/clients', asyncRoute(async (req, res) => {
   }
   const clientFilter = includeBlocked ? '' : ' WHERE blocked=FALSE';
   const result = await pool.query(
-    `SELECT id, name_enc, company_enc, rut_enc, email_enc, phone_enc,
+    `SELECT id, name_enc, company_enc, rut_enc, address_enc, email_enc, phone_enc,
             risk_level, status, bank_account_enc, blocked, COUNT(*) OVER() AS total_count
      FROM clients${clientFilter}
      ORDER BY created_at DESC, id DESC
@@ -565,10 +662,10 @@ app.post('/api/clients', requireAdmin, asyncRoute(async (req, res) => {
   const created = await inTransaction(async (db) => {
     const companyId = await getDefaultCompanyId(db);
     const result = await db.query(
-      `INSERT INTO clients (empresa_id, name_enc, company_enc, rut_enc, email_enc, phone_enc, risk_level, status, notes_enc, bank_account_enc)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+      `INSERT INTO clients (empresa_id, name_enc, company_enc, rut_enc, address_enc, email_enc, phone_enc, risk_level, status, notes_enc, bank_account_enc)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
       [companyId, encryptValue(input.name), encryptValue(input.company), encryptValue(input.rut),
-        encryptValue(input.email), encryptValue(input.phone), input.riskLevel,
+        encryptValue(input.address), encryptValue(input.email), encryptValue(input.phone), input.riskLevel,
         input.status, encryptValue(input.notes), encrypted]
     );
     await recordAudit(db, req, 'create', 'clients', result.rows[0].id, { changed: true });
@@ -583,11 +680,11 @@ app.put('/api/clients/:id', requireAdmin, asyncRoute(async (req, res) => {
   const updated = await inTransaction(async (db) => {
     await assertClientEditable(db, req.params.id);
     const result = await db.query(
-      `UPDATE clients SET name_enc=$1, company_enc=$2, rut_enc=$3, email_enc=$4, phone_enc=$5, risk_level=$6,
-       status=$7, notes_enc=$8, bank_account_enc=COALESCE($9, bank_account_enc), updated_at=NOW()
-       WHERE id=$10 RETURNING *`,
+      `UPDATE clients SET name_enc=$1, company_enc=$2, rut_enc=$3, address_enc=$4, email_enc=$5, phone_enc=$6, risk_level=$7,
+       status=$8, notes_enc=$9, bank_account_enc=COALESCE($10, bank_account_enc), updated_at=NOW()
+       WHERE id=$11 RETURNING *`,
       [encryptValue(input.name), encryptValue(input.company), encryptValue(input.rut),
-        encryptValue(input.email), encryptValue(input.phone), input.riskLevel,
+        encryptValue(input.address), encryptValue(input.email), encryptValue(input.phone), input.riskLevel,
         input.status, encryptValue(input.notes), encrypted, req.params.id]
     );
     if (!result.rowCount) {
@@ -621,6 +718,96 @@ app.get('/api/contracts', asyncRoute(async (req, res) => {
      JOIN clients cl ON cl.id=c.client_id ORDER BY c.created_at DESC`
   );
   res.json(result.rows.map(safeContract));
+}));
+
+app.post(
+  '/api/contracts/:contractId/documents/upload',
+  requireAdmin,
+  express.raw({ type: 'application/pdf', limit: '5mb' }),
+  asyncRoute(async (req, res) => {
+    if (!/^application\/pdf(?:\s*;|$)/i.test(req.get('content-type') || '')) {
+      return res.status(415).json({ message: 'El tipo de contenido debe ser application/pdf.' });
+    }
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0 ||
+        req.body.subarray(0, 5).toString('ascii') !== '%PDF-') {
+      return res.status(400).json({ message: 'El contenido no tiene una firma PDF válida.' });
+    }
+    const encodedFileName = req.get('x-file-name') || '';
+    let requestedFileName;
+    try {
+      requestedFileName = decodeURIComponent(encodedFileName);
+    } catch {
+      return res.status(400).json({ message: 'Nombre de archivo inválido.' });
+    }
+    const fileName = sanitizeFileName(requestedFileName);
+    let name;
+    let category;
+    try {
+      name = decodeURIComponent(req.get('x-document-name') || fileName.replace(/\.pdf$/i, ''));
+      category = decodeURIComponent(req.get('x-document-category') || 'Contrato');
+    } catch {
+      return res.status(400).json({ message: 'Nombre o categoría de documento inválido.' });
+    }
+    const input = parse(documentSchema, {
+      contractId: req.params.contractId,
+      name,
+      category,
+      fileName,
+      status: 'pendiente',
+      notes: ''
+    });
+    const storageId = createStorageId();
+    const filePath = getStoragePath(storageId);
+    await fs.mkdir(storageDirectory, { recursive: true, mode: 0o700 });
+    await fs.writeFile(filePath, encryptFile(req.body), { flag: 'wx', mode: 0o600 });
+
+    try {
+      const created = await inTransaction(async (db) => {
+        const contract = await db.query('SELECT id FROM contracts WHERE id=$1', [input.contractId]);
+        if (!contract.rowCount) {
+          const error = new Error('Contrato no encontrado.');
+          error.status = 404;
+          throw error;
+        }
+        const result = await db.query(
+          `INSERT INTO documents (contract_id, name, category, file_name, status, notes, storage_id, mime_type)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,'application/pdf') RETURNING *`,
+          [input.contractId, input.name, input.category, input.fileName, input.status, input.notes, storageId]
+        );
+        await recordAudit(db, req, 'upload', 'documents', result.rows[0].id, {
+          fileName,
+          sizeBytes: req.body.length
+        });
+        return result.rows[0];
+      });
+      res.status(201).json(safeDocument({ ...created, contract_number: '' }));
+    } catch (error) {
+      try {
+        await fs.unlink(filePath);
+      } catch (cleanupError) {
+        console.error('No se pudo limpiar un archivo de contrato tras fallar su registro.', cleanupError);
+      }
+      throw error;
+    }
+  })
+);
+
+app.get('/api/documents/:id/file', requireAdmin, asyncRoute(async (req, res) => {
+  const result = await pool.query(
+    'SELECT id, file_name, storage_id FROM documents WHERE id=$1',
+    [req.params.id]
+  );
+  if (!result.rowCount || !result.rows[0].storage_id) {
+    return res.status(404).json({ message: 'Archivo de contrato no encontrado.' });
+  }
+  const document = result.rows[0];
+  const content = decryptFile(await fs.readFile(getStoragePath(document.storage_id)));
+  await inTransaction((db) => recordAudit(db, req, 'download', 'documents', document.id, {
+    fileName: document.file_name
+  }));
+  res.type('application/pdf');
+  res.set('Content-Disposition', `attachment; filename="${document.file_name}"`);
+  res.send(content);
 }));
 
 app.post('/api/contracts', requireAdmin, asyncRoute(async (req, res) => {
@@ -713,15 +900,17 @@ app.put('/api/documents/:id', requireAdmin, asyncRoute(async (req, res) => {
 }));
 
 app.delete('/api/documents/:id', requireAdmin, asyncRoute(async (req, res) => {
-  await inTransaction(async (db) => {
-    const result = await db.query('DELETE FROM documents WHERE id=$1 RETURNING id, name', [req.params.id]);
+  const deleted = await inTransaction(async (db) => {
+    const result = await db.query('DELETE FROM documents WHERE id=$1 RETURNING id, name, storage_id', [req.params.id]);
     if (!result.rowCount) {
       const error = new Error('Documento no encontrado.');
       error.status = 404;
       throw error;
     }
     await recordAudit(db, req, 'delete', 'documents', result.rows[0].id, { changed: true });
+    return result.rows[0];
   });
+  if (deleted.storage_id) await fs.unlink(getStoragePath(deleted.storage_id));
   res.status(204).end();
 }));
 
@@ -777,6 +966,39 @@ app.patch('/api/users/:id', requireAdmin, asyncRoute(async (req, res) => {
 }));
 
 app.get('/api/audit', requireAdmin, asyncRoute(async (req, res) => {
+  const kind = req.query.kind || 'events';
+  if (!['events', 'alerts'].includes(kind)) {
+    return res.status(400).json({ message: 'Tipo de auditoría inválido.' });
+  }
+  if (kind === 'alerts') {
+    const allowedSeverities = ['baja', 'media', 'alta', 'crítica'];
+    const allowedTypes = ['login_failed', 'rate_limited', 'access_denied', 'invalid_token', 'token_expired'];
+    const severity = req.query.severity;
+    const type = req.query.type;
+    if (severity !== undefined && !allowedSeverities.includes(severity)) {
+      return res.status(400).json({ message: 'Severidad de alerta inválida.' });
+    }
+    if (type !== undefined && !allowedTypes.includes(type)) {
+      return res.status(400).json({ message: 'Tipo de alerta inválido.' });
+    }
+    const conditions = [];
+    const values = [];
+    if (severity) {
+      values.push(severity);
+      conditions.push(`severity=$${values.length}`);
+    }
+    if (type) {
+      values.push(type);
+      conditions.push(`alert_type=$${values.length}`);
+    }
+    const result = await pool.query(
+      `SELECT id, actor_email, alert_type, severity, message, route, details, created_at
+       FROM security_alerts${conditions.length ? ` WHERE ${conditions.join(' AND ')}` : ''}
+       ORDER BY created_at DESC LIMIT 200`,
+      values
+    );
+    return res.json(result.rows);
+  }
   const result = await pool.query(
     `SELECT id, actor_email, action, entity, entity_id, details, created_at
      FROM audit_logs ORDER BY created_at DESC LIMIT 200`

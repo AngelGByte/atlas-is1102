@@ -1,0 +1,4 @@
+Comando: npm.cmd audit
+Fecha: 2026-12-05 23:47:30 -03:00
+
+found 0 vulnerabilities

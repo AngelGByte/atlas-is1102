@@ -1,0 +1,16 @@
+Comando: npm.cmd run test:vitest
+Fecha: 2026-12-05 23:47:15 -03:00
+
+
+> atlas-management-system@1.0.0 test:vitest
+> vitest run --config vitest.config.mjs
+
+
+ RUN  v5.1.1 C:/Users/rpg72/atlas-is1102
+
+
+ Test Files  1 passed (1)
+      Tests  4 passed (4)
+   Start at  23:47:14
+   Duration  441ms (import 83%, transform 6%, tests 6%, worker 5%)
+

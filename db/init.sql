@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS clients (
   name_enc TEXT NOT NULL,
   company_enc TEXT NOT NULL,
   rut_enc TEXT,
+  address_enc TEXT,
   email_enc TEXT NOT NULL,
   phone_enc TEXT,
   risk_level VARCHAR(12) NOT NULL DEFAULT 'medio' CHECK (risk_level IN ('bajo', 'medio', 'alto')),
@@ -43,6 +44,7 @@ CREATE TABLE IF NOT EXISTS clients (
 );
 
 ALTER TABLE clients ADD COLUMN IF NOT EXISTS empresa_id BIGINT;
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS address_enc TEXT;
 ALTER TABLE clients ADD COLUMN IF NOT EXISTS blocked BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE clients ADD COLUMN IF NOT EXISTS blocked_at TIMESTAMPTZ;
 ALTER TABLE clients ADD COLUMN IF NOT EXISTS blocked_reason TEXT;
@@ -101,9 +103,14 @@ CREATE TABLE IF NOT EXISTS documents (
   file_name VARCHAR(180) NOT NULL DEFAULT '',
   status VARCHAR(16) NOT NULL DEFAULT 'pendiente' CHECK (status IN ('pendiente', 'aprobado', 'rechazado')),
   notes VARCHAR(1000) NOT NULL DEFAULT '',
+  storage_id UUID UNIQUE,
+  mime_type VARCHAR(100),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS storage_id UUID UNIQUE;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS mime_type VARCHAR(100);
 
 CREATE TABLE IF NOT EXISTS audit_logs (
   id BIGSERIAL PRIMARY KEY,
@@ -120,3 +127,20 @@ CREATE INDEX IF NOT EXISTS idx_contracts_client_id ON contracts(client_id);
 CREATE INDEX IF NOT EXISTS idx_clients_empresa_id ON clients(empresa_id);
 CREATE INDEX IF NOT EXISTS idx_documents_contract_id ON documents(contract_id);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS security_alerts (
+  id BIGSERIAL PRIMARY KEY,
+  alert_type VARCHAR(32) NOT NULL,
+  severity VARCHAR(12) NOT NULL CHECK (severity IN ('baja', 'media', 'alta', 'crítica')),
+  actor_email VARCHAR(254) NOT NULL,
+  message VARCHAR(240) NOT NULL,
+  route VARCHAR(240) NOT NULL,
+  details JSONB NOT NULL DEFAULT '{}'::jsonb,
+  dedupe_key VARCHAR(160) NOT NULL UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_security_alerts_created_at
+  ON security_alerts(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_security_alerts_type_severity
+  ON security_alerts(alert_type, severity);

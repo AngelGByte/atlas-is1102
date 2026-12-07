@@ -1,10 +1,16 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { randomBytes } = require('node:crypto');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const request = require('supertest');
+const jwt = require('jsonwebtoken');
 const { PostgresRateLimitStore } = require('../../src/postgres-rate-limit-store');
 require('dotenv').config();
+const testDocumentStorage = path.join(os.tmpdir(), `atlas-test-documents-${process.pid}`);
+process.env.DOCUMENT_STORAGE_PATH = testDocumentStorage;
 
 const configured = Boolean(process.env.TEST_DATABASE_URL);
 
@@ -160,14 +166,18 @@ test('API CRUD, roles, data protection and audit trail', { skip: !configured }, 
   let clientId;
   let contractId;
   let documentId;
+  let uploadedDocumentId;
+  let uploadedStoragePath;
 
   t.after(async () => {
     if (documentId) await pool.query('DELETE FROM documents WHERE id=$1', [documentId]);
+    if (uploadedDocumentId) await pool.query('DELETE FROM documents WHERE id=$1', [uploadedDocumentId]);
     if (contractId) await pool.query('DELETE FROM contracts WHERE id=$1', [contractId]);
     if (clientId) await pool.query('DELETE FROM client_oppositions WHERE client_id=$1', [clientId]);
     if (clientId) await pool.query('DELETE FROM clients WHERE id=$1', [clientId]);
     if (createdEmail) await pool.query('DELETE FROM users WHERE email=$1', [createdEmail]);
     await pool.end();
+    await fs.rm(testDocumentStorage, { recursive: true, force: true });
   });
 
   const editor = await request(app).post('/api/users').set('Authorization', `Bearer ${adminToken}`).send({
@@ -185,6 +195,7 @@ test('API CRUD, roles, data protection and audit trail', { skip: !configured }, 
       name: 'Cliente integración',
       company: 'Prueba automatizada',
       email: `client-${Date.now()}@example.cl`,
+      address: 'Av. Sintética 123, Santiago',
       bankAccount: '001234567890',
       notes: 'Observaciones privadas de integración.',
       riskLevel: 'bajo'
@@ -193,6 +204,7 @@ test('API CRUD, roles, data protection and audit trail', { skip: !configured }, 
   clientId = createClient.body.id;
   assert.equal(createClient.body.bankAccountLast4, '7890');
   assert.equal(createClient.body.blocked, false);
+  assert.equal(createClient.body.address, 'Av. Sintética 123, Santiago');
 
   const invalidOpposition = await request(app).post(`/api/clients/${clientId}/opposition`)
     .set('Authorization', `Bearer ${adminToken}`)
@@ -251,13 +263,15 @@ test('API CRUD, roles, data protection and audit trail', { skip: !configured }, 
   assert.equal(invalidClient.status, 400);
 
   const stored = await pool.query(
-    'SELECT name_enc, company_enc, email_enc, bank_account_enc FROM clients WHERE id=$1',
+    'SELECT name_enc, company_enc, address_enc, email_enc, bank_account_enc FROM clients WHERE id=$1',
     [clientId]
   );
   assert.ok(stored.rows[0].bank_account_enc);
   assert.equal(stored.rows[0].bank_account_enc.includes('001234567890'), false);
   assert.equal(stored.rows[0].email_enc.includes('client-'), false);
   assert.equal(stored.rows[0].name_enc.includes('Cliente integración'), false);
+  assert.ok(stored.rows[0].address_enc);
+  assert.equal(stored.rows[0].address_enc.includes('Av. Sintética 123'), false);
 
   const totalClients = await pool.query('SELECT COUNT(*)::int AS total FROM clients');
   const orderedClientIds = await pool.query(
@@ -281,6 +295,11 @@ test('API CRUD, roles, data protection and audit trail', { skip: !configured }, 
     .set('Authorization', `Bearer ${adminToken}`);
   assert.equal(clientDetail.status, 200);
   assert.equal(clientDetail.body.notes, 'Observaciones privadas de integración.');
+  assert.equal(clientDetail.body.address, 'Av. Sintética 123, Santiago');
+  const clientExport = await request(app).get(`/api/clients/${clientId}/export`)
+    .set('Authorization', `Bearer ${adminToken}`);
+  assert.equal(clientExport.status, 200);
+  assert.equal(clientExport.body.dataSubject.address, 'Av. Sintética 123, Santiago');
   const missingClientDetail = await request(app).get('/api/clients/999999999999999999')
     .set('Authorization', `Bearer ${adminToken}`);
   assert.equal(missingClientDetail.status, 404);
@@ -321,6 +340,55 @@ test('API CRUD, roles, data protection and audit trail', { skip: !configured }, 
     password: 'Integration2026!'
   });
   assert.equal(editorLogin.status, 200);
+  const invalidToken = await request(app).get('/api/clients')
+    .set('Authorization', 'Bearer invalid-token');
+  assert.equal(invalidToken.status, 401);
+  const expiredToken = jwt.sign({ id: 1 }, process.env.JWT_SECRET, {
+    issuer: 'atlas',
+    audience: 'atlas-web',
+    expiresIn: -1
+  });
+  const expiredSession = await request(app).get('/api/clients')
+    .set('Authorization', `Bearer ${expiredToken}`);
+  assert.equal(expiredSession.status, 401);
+
+  const repeatedFailureEmail = `repeated-${Date.now()}@example.test`;
+  const repeatedFailureIp = `10.249.${randomBytes(2).readUInt8(0)}.${randomBytes(2).readUInt8(1)}`;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const failedLogin = await request(app).post('/api/auth/login')
+      .set('X-Forwarded-For', repeatedFailureIp)
+      .send({ email: repeatedFailureEmail, password: 'Incorrecta2026!' });
+    assert.equal(failedLogin.status, 401);
+  }
+  const limitedLoginIp = `10.248.${randomBytes(2).readUInt8(0)}.${randomBytes(2).readUInt8(1)}`;
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const failedLogin = await request(app).post('/api/auth/login')
+      .set('X-Forwarded-For', limitedLoginIp)
+      .send({ email: repeatedFailureEmail, password: 'Incorrecta2026!' });
+    assert.equal(failedLogin.status, 401);
+  }
+  const rateLimitedLogin = await request(app).post('/api/auth/login')
+    .set('X-Forwarded-For', limitedLoginIp)
+    .send({ email: repeatedFailureEmail, password: 'Incorrecta2026!' });
+  assert.equal(rateLimitedLogin.status, 429);
+
+  const loginAlerts = await request(app).get('/api/audit?kind=alerts&type=login_failed&severity=alta')
+    .set('Authorization', `Bearer ${adminToken}`);
+  assert.equal(loginAlerts.status, 200);
+  assert.ok(loginAlerts.body.some((alert) => alert.actor_email === repeatedFailureEmail));
+  const rateLimitAlerts = await request(app).get('/api/audit?kind=alerts&type=rate_limited')
+    .set('Authorization', `Bearer ${adminToken}`);
+  assert.equal(rateLimitAlerts.status, 200);
+  assert.ok(rateLimitAlerts.body.some((alert) => alert.alert_type === 'rate_limited'));
+  const invalidTokenAlerts = await request(app).get('/api/audit?kind=alerts&type=invalid_token')
+    .set('Authorization', `Bearer ${adminToken}`);
+  assert.ok(invalidTokenAlerts.body.length > 0);
+  const expiredTokenAlerts = await request(app).get('/api/audit?kind=alerts&type=token_expired')
+    .set('Authorization', `Bearer ${adminToken}`);
+  assert.ok(expiredTokenAlerts.body.length > 0);
+  const invalidAlertFilter = await request(app).get('/api/audit?kind=alerts&severity=critical')
+    .set('Authorization', `Bearer ${adminToken}`);
+  assert.equal(invalidAlertFilter.status, 400);
   const forbiddenOpposition = await request(app).post(`/api/clients/${clientId}/opposition`)
     .set('Authorization', `Bearer ${editorLogin.body.token}`)
     .send({ reason: 'No autorizado.' });
@@ -341,6 +409,10 @@ test('API CRUD, roles, data protection and audit trail', { skip: !configured }, 
     .set('Authorization', `Bearer ${editorLogin.body.token}`)
     .send({ name: 'No permitido', company: 'Empresa', email: 'blocked@example.cl' });
   assert.equal(forbidden.status, 403);
+  const editorDeniedAlerts = await request(app)
+    .get('/api/audit?kind=alerts&type=access_denied')
+    .set('Authorization', `Bearer ${adminToken}`);
+  assert.ok(editorDeniedAlerts.body.some((alert) => alert.actor_email === createdEmail));
 
     const editorRead = await request(app).get('/api/clients')
       .set('Authorization', `Bearer ${editorLogin.body.token}`);
@@ -365,6 +437,78 @@ test('API CRUD, roles, data protection and audit trail', { skip: !configured }, 
     assert.equal(createContract.status, 201);
     contractId = createContract.body.id;
     assert.equal(createContract.body.value, 0);
+
+    const uploadRoute = `/api/contracts/${contractId}/documents/upload`;
+    const pdfBytes = Buffer.from('%PDF-1.7\nsynthetic integration file\n%%EOF');
+    const unauthenticatedUpload = await request(app).post(uploadRoute)
+      .set('Content-Type', 'application/pdf')
+      .set('X-File-Name', 'synthetic.pdf')
+      .send(pdfBytes);
+    assert.equal(unauthenticatedUpload.status, 401);
+
+    const invalidPdf = await request(app).post(uploadRoute)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('Content-Type', 'application/pdf')
+      .set('X-File-Name', 'renamed-executable.pdf')
+      .send(Buffer.from('MZ-not-a-pdf'));
+    assert.equal(invalidPdf.status, 400);
+
+    const oversizedPdf = await request(app).post(uploadRoute)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('Content-Type', 'application/pdf')
+      .set('X-File-Name', 'oversized.pdf')
+      .send(Buffer.alloc(5 * 1024 * 1024 + 1, 0x41));
+    assert.equal(oversizedPdf.status, 413);
+
+    const editorUpload = await request(app).post(uploadRoute)
+      .set('Authorization', `Bearer ${editorLogin.body.token}`)
+      .set('Content-Type', 'application/pdf')
+      .set('X-File-Name', 'forbidden.pdf')
+      .send(pdfBytes);
+    assert.equal(editorUpload.status, 403);
+
+    const uploaded = await request(app).post(uploadRoute)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('Content-Type', 'application/pdf')
+      .set('X-File-Name', encodeURIComponent('../../contrato-sintetico.pdf'))
+      .set('X-Document-Name', encodeURIComponent('Contrato de integración'))
+      .set('X-Document-Category', encodeURIComponent('Contrato'))
+      .send(pdfBytes);
+    assert.equal(uploaded.status, 201);
+    uploadedDocumentId = uploaded.body.id;
+    assert.equal(uploaded.body.fileName, 'contrato-sintetico.pdf');
+    assert.equal(uploaded.body.hasFile, true);
+    assert.equal(uploaded.body.name, 'Contrato de integración');
+
+    const storedFile = await pool.query(
+      'SELECT storage_id, mime_type FROM documents WHERE id=$1',
+      [uploadedDocumentId]
+    );
+    assert.equal(storedFile.rows[0].mime_type, 'application/pdf');
+    uploadedStoragePath = path.join(testDocumentStorage, `${storedFile.rows[0].storage_id}.enc`);
+    const encryptedFile = await fs.readFile(uploadedStoragePath);
+    assert.equal(encryptedFile.includes(pdfBytes), false);
+    assert.equal(encryptedFile.subarray(0, 5).toString('ascii') === '%PDF-', false);
+    const publicFileProbe = await request(app)
+      .get(`/storage/contracts/${storedFile.rows[0].storage_id}.enc`);
+    assert.match(publicFileProbe.headers['content-type'], /text\/html/);
+    assert.equal(publicFileProbe.text.includes(encryptedFile.toString('base64')), false);
+
+    const editorDownload = await request(app).get(`/api/documents/${uploadedDocumentId}/file`)
+      .set('Authorization', `Bearer ${editorLogin.body.token}`);
+    assert.equal(editorDownload.status, 403);
+    const downloadParser = (response, callback) => {
+      const chunks = [];
+      response.on('data', (chunk) => chunks.push(chunk));
+      response.on('end', () => callback(null, Buffer.concat(chunks)));
+    };
+    const download = await request(app).get(`/api/documents/${uploadedDocumentId}/file`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .buffer(true)
+      .parse(downloadParser);
+    assert.equal(download.status, 200);
+    assert.match(download.headers['content-type'], /^application\/pdf(?:;|$)/);
+    assert.deepEqual(download.body, pdfBytes);
 
     const updateContract = await request(app).put(`/api/contracts/${contractId}`)
       .set('Authorization', `Bearer ${adminToken}`)
@@ -521,7 +665,16 @@ test('API CRUD, roles, data protection and audit trail', { skip: !configured }, 
     assert.ok(audit.body.some((entry) => entry.entity === 'clients' && entry.entity_id === clientId));
     assert.ok(audit.body.some((entry) => entry.entity === 'contracts' && entry.entity_id === contractId));
     assert.ok(audit.body.some((entry) => entry.entity === 'documents' && entry.entity_id === documentId));
+    const fileAudit = await pool.query(
+      `SELECT action FROM audit_logs WHERE entity='documents' AND entity_id=$1 ORDER BY id`,
+      [uploadedDocumentId]
+    );
+    assert.deepEqual(fileAudit.rows.map((row) => row.action), ['upload', 'download']);
 
+    assert.equal((await request(app).delete(`/api/documents/${uploadedDocumentId}`)
+      .set('Authorization', `Bearer ${adminToken}`)).status, 204);
+    uploadedDocumentId = null;
+    await assert.rejects(fs.access(uploadedStoragePath));
     assert.equal((await request(app).delete(`/api/documents/${documentId}`)
       .set('Authorization', `Bearer ${adminToken}`)).status, 204);
     documentId = null;

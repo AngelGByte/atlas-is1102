@@ -47,6 +47,7 @@ async function openClients(page) {
 
 for (const viewport of [
   { name: 'escritorio 1280x800', suffix: '1280x800', size: { width: 1280, height: 800 } },
+  { name: 'zoom 200 por ciento 640x800', suffix: 'zoom200-640x800', size: { width: 640, height: 800 } },
   { name: 'móvil 390x844', suffix: '390x844', size: { width: 390, height: 844 } },
   { name: 'móvil estrecho 320x700', suffix: '320x700', size: { width: 320, height: 700 } }
 ]) {
@@ -56,6 +57,10 @@ for (const viewport of [
     test('inicio de sesión: etiquetas, contraste y foco', async ({ page }) => {
       await page.goto('/');
       await checkAccessibility(page, `login-${viewport.suffix}.png`);
+      const baseFontSize = await page.locator('body').evaluate(
+        (element) => Number.parseFloat(getComputedStyle(element).fontSize)
+      );
+      expect(baseFontSize).toBeGreaterThanOrEqual(16);
       await page.keyboard.press('Tab');
       await page.keyboard.press('Tab');
       await page.keyboard.press('Tab');
@@ -85,6 +90,14 @@ for (const viewport of [
         () => document.documentElement.scrollWidth > window.innerWidth
       );
       expect(overflowsViewport).toBe(false);
+      const undersizedTargets = await page.locator('button, input, select').evaluateAll((elements) =>
+        elements.filter((element) => {
+          if (!element.getClientRects().length) return false;
+          const bounds = element.getBoundingClientRect();
+          return bounds.width < 44 || bounds.height < 44;
+        }).map((element) => element.outerHTML)
+      );
+      expect(undersizedTargets).toEqual([]);
       await checkAccessibility(page, `clientes-${viewport.suffix}.png`);
     });
 

@@ -6,6 +6,9 @@ const state = {
   clientPage: 1,
   clientLimit: 50,
   clientPagination: { total: 0, page: 1, limit: 50, offset: 0, totalPages: 0 },
+  auditKind: 'events',
+  auditSeverity: '',
+  auditType: '',
   editingId: null,
   noticeTimer: null
 };
@@ -89,6 +92,7 @@ function showNotice(message, isError = false) {
 function setAuthenticated(user, token) {
   state.user = user;
   state.token = token;
+  $('#login-password').value = '';
   $('#login-screen').classList.add('hidden');
   $('#app-shell').classList.remove('hidden');
   $('#profile-name').textContent = user.name;
@@ -133,7 +137,18 @@ async function loadView() {
     renderTable(state.view, state.records);
     return;
   }
-  state.records = await api(routes[state.view]);
+  if (state.view === 'audit') {
+    const params = new URLSearchParams({ kind: state.auditKind });
+    if (state.auditKind === 'alerts' && state.auditSeverity) {
+      params.set('severity', state.auditSeverity);
+    }
+    if (state.auditKind === 'alerts' && state.auditType) {
+      params.set('type', state.auditType);
+    }
+    state.records = await api(`${routes.audit}?${params}`);
+  } else {
+    state.records = await api(routes[state.view]);
+  }
   renderTable(state.view, state.records);
 }
 
@@ -223,9 +238,10 @@ function renderTable(kind, records) {
   const configs = {
     clients: {
       subtitle: 'Administra la información de tus empresas y contactos.',
-      headers: ['Cliente', 'Contacto', 'Riesgo', 'Estado', 'Cuenta bancaria', 'Acciones'],
+      headers: ['Cliente', 'Dirección', 'Contacto', 'Riesgo', 'Estado', 'Cuenta bancaria', 'Acciones'],
       cells: (record) => [
         column(record.company, record.rut || record.name),
+        column(record.address),
         column(record.email, record.phone),
         pill(record.riskLevel),
         pill(record.status),
@@ -271,10 +287,10 @@ function renderTable(kind, records) {
       cells: (record) => [
         formatDateTime(record.created_at),
         record.actor_email,
-        record.action,
-        record.entity,
-        record.entity_id || '—',
-        JSON.stringify(record.details || {})
+        record.alert_type ? `${record.severity} · ${record.alert_type}` : record.action,
+        record.alert_type ? record.route : record.entity,
+        record.alert_type ? record.id : (record.entity_id || '—'),
+        record.alert_type ? record.message : JSON.stringify(record.details || {})
       ],
       readonly: true
     }
@@ -285,6 +301,51 @@ function renderTable(kind, records) {
   add(titleArea, 'h2', '', `${config.headers[0]}${kind === 'clients' ? ' registrados' : ''}`);
   add(titleArea, 'p', '', config.subtitle);
   const actions = add(toolbar, 'div', 'toolbar-actions');
+  if (kind === 'audit') {
+    const kindFilter = add(actions, 'select', 'audit-filter');
+    kindFilter.setAttribute('aria-label', 'Filtrar tipo de auditoría');
+    [
+      ['events', 'Eventos'],
+      ['alerts', 'Alertas de seguridad']
+    ].forEach(([value, label]) => {
+      const option = add(kindFilter, 'option', '', label);
+      option.value = value;
+      option.selected = state.auditKind === value;
+    });
+    kindFilter.addEventListener('change', () => {
+      state.auditKind = kindFilter.value;
+      state.auditSeverity = '';
+      state.auditType = '';
+      loadView().catch((error) => showNotice(error.message, true));
+    });
+    if (state.auditKind === 'alerts') {
+      const severityFilter = add(actions, 'select', 'audit-filter');
+      severityFilter.setAttribute('aria-label', 'Filtrar severidad');
+      [['', 'Todas las severidades'], ['baja', 'Baja'], ['media', 'Media'], ['alta', 'Alta'], ['crítica', 'Crítica']]
+        .forEach(([value, label]) => {
+          const option = add(severityFilter, 'option', '', label);
+          option.value = value;
+          option.selected = state.auditSeverity === value;
+        });
+      severityFilter.addEventListener('change', () => {
+        state.auditSeverity = severityFilter.value;
+        loadView().catch((error) => showNotice(error.message, true));
+      });
+      const alertTypeFilter = add(actions, 'select', 'audit-filter');
+      alertTypeFilter.setAttribute('aria-label', 'Filtrar tipo de alerta');
+      [['', 'Todos los tipos'], ['login_failed', 'Inicio fallido repetido'], ['rate_limited', 'Límite excedido'],
+        ['access_denied', 'Acceso denegado'], ['invalid_token', 'Token inválido'], ['token_expired', 'Token expirado']]
+        .forEach(([value, label]) => {
+          const option = add(alertTypeFilter, 'option', '', label);
+          option.value = value;
+          option.selected = state.auditType === value;
+        });
+      alertTypeFilter.addEventListener('change', () => {
+        state.auditType = alertTypeFilter.value;
+        loadView().catch((error) => showNotice(error.message, true));
+      });
+    }
+  }
   const search = add(actions, 'input', 'search-input');
   search.type = 'search';
   search.placeholder = 'Buscar...';
@@ -325,19 +386,26 @@ function renderTable(kind, records) {
       if (!config.readonly) {
         const td = add(row, 'td');
         const rowActions = add(td, 'div', 'row-actions');
-        const edit = add(rowActions, 'button', 'small-action', 'Editar');
-        edit.type = 'button';
-        edit.addEventListener('click', () => {
-          openForm(kind, record).catch((error) => showNotice(error.message, true));
-        });
-        if (kind === 'users') {
-          const toggle = add(rowActions, 'button', 'small-action', record.active ? 'Desactivar' : 'Activar');
-          toggle.type = 'button';
-          toggle.addEventListener('click', () => updateUserActive(record));
-        } else {
-          const remove = add(rowActions, 'button', 'small-action', 'Eliminar');
-          remove.type = 'button';
-          remove.addEventListener('click', () => removeRecord(kind, record));
+        if (kind === 'documents' && record.downloadUrl) {
+          const download = add(rowActions, 'button', 'small-action', 'Descargar PDF');
+          download.type = 'button';
+          download.addEventListener('click', () => downloadDocument(record));
+        }
+        if (state.user.role === 'admin') {
+          const edit = add(rowActions, 'button', 'small-action', 'Editar');
+          edit.type = 'button';
+          edit.addEventListener('click', () => {
+            openForm(kind, record).catch((error) => showNotice(error.message, true));
+          });
+          if (kind === 'users') {
+            const toggle = add(rowActions, 'button', 'small-action', record.active ? 'Desactivar' : 'Activar');
+            toggle.type = 'button';
+            toggle.addEventListener('click', () => updateUserActive(record));
+          } else {
+            const remove = add(rowActions, 'button', 'small-action', 'Eliminar');
+            remove.type = 'button';
+            remove.addEventListener('click', () => removeRecord(kind, record));
+          }
         }
       }
     });
@@ -424,7 +492,11 @@ async function openForm(kind, record = null) {
     const id = `field-${name}`;
     labelElement.htmlFor = id;
     let input;
-    if (type === 'textarea') {
+    if (type === 'file') {
+      input = add(wrapper, 'input');
+      input.type = 'file';
+      input.accept = 'application/pdf,.pdf';
+    } else if (type === 'textarea') {
       input = add(wrapper, 'textarea');
       input.rows = 3;
     } else if (type === 'select' || type.endsWith('-select')) {
@@ -452,6 +524,21 @@ async function openForm(kind, record = null) {
     input.id = id;
     input.name = name;
     input.required = Boolean(required);
+    if (type === 'email') {
+      const error = add(wrapper, 'small', 'form-error');
+      error.id = `${id}-error`;
+      input.setAttribute('aria-describedby', error.id);
+      input.addEventListener('invalid', () => {
+        error.textContent = input.validationMessage;
+        input.setAttribute('aria-invalid', 'true');
+      });
+      input.addEventListener('input', () => {
+        if (input.validity.valid) {
+          error.textContent = '';
+          input.removeAttribute('aria-invalid');
+        }
+      });
+    }
     if (name === 'password') input.autocomplete = 'new-password';
     if (name === 'bankAccount') {
       input.required = false;
@@ -470,12 +557,34 @@ async function openForm(kind, record = null) {
       body[kind === 'contracts' ? 'clientId' : 'contractId'] = Number(body[kind === 'contracts' ? 'clientId' : 'contractId']);
       if (kind === 'contracts') body.value = Number(body.value);
     }
+    if (kind === 'documents' && record) body.fileName = record.fileName;
     if (kind === 'users' && record) body.active = body.active === 'true';
     const route = routes[kind];
     const method = record ? (kind === 'users' ? 'PATCH' : 'PUT') : 'POST';
     const url = record ? `${route}/${record.id}` : route;
     try {
-      await api(url, { method, body: JSON.stringify(body) });
+      if (kind === 'documents' && !record) {
+        const file = form.elements.namedItem('file').files[0];
+        if (!file) throw new Error('Selecciona un archivo PDF.');
+        const response = await fetch(
+          `/api/contracts/${body.contractId}/documents/upload`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${state.token}`,
+              'Content-Type': 'application/pdf',
+              'X-File-Name': encodeURIComponent(file.name),
+              'X-Document-Name': encodeURIComponent(body.name),
+              'X-Document-Category': encodeURIComponent(body.category)
+            },
+            body: file
+          }
+        );
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.message || `Error HTTP ${response.status}`);
+      } else {
+        await api(url, { method, body: JSON.stringify(body) });
+      }
       dialog.close();
       showNotice(`${titleMap[kind]} ${record ? 'actualizado' : 'creado'} correctamente.`);
       await loadView();
@@ -492,6 +601,7 @@ function tableConfigForForm(kind) {
     ['name', 'Nombre de contacto', 'text', true],
     ['company', 'Empresa', 'text', true],
     ['rut', 'RUT', 'text'],
+    ['address', 'Dirección', 'text', false, null, true],
     ['email', 'Correo electrónico', 'email', true],
     ['phone', 'Teléfono', 'tel'],
     ['riskLevel', 'Nivel de riesgo', 'select', true, ['bajo', 'medio', 'alto']],
@@ -513,7 +623,7 @@ function tableConfigForForm(kind) {
     ['contractId', 'Contrato asociado', 'contract-select', true],
     ['name', 'Nombre del documento', 'text', true, null, true],
     ['category', 'Categoría', 'text', true],
-    ['fileName', 'Nombre del archivo (referencia)', 'text'],
+    ['file', 'Archivo PDF (máximo 5 MB)', 'file', false, null, true],
     ['status', 'Estado', 'select', true, ['pendiente', 'aprobado', 'rechazado']],
     ['notes', 'Observaciones', 'textarea', false, null, true]
   ];
@@ -525,6 +635,26 @@ function tableConfigForForm(kind) {
     ['active', 'Cuenta activa', 'select', true, ['true', 'false']]
   ];
   return { clients: clientFields, contracts: contractFields, documents: documentFields, users: userFields }[kind];
+}
+
+async function downloadDocument(record) {
+  try {
+    const response = await fetch(record.downloadUrl, {
+      headers: { Authorization: `Bearer ${state.token}` }
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.message || `Error HTTP ${response.status}`);
+    }
+    const link = document.createElement('a');
+    const blobUrl = URL.createObjectURL(await response.blob());
+    link.href = blobUrl;
+    link.download = record.fileName;
+    link.click();
+    URL.revokeObjectURL(blobUrl);
+  } catch (error) {
+    showNotice(error.message, true);
+  }
 }
 
 async function updateUserActive(record) {

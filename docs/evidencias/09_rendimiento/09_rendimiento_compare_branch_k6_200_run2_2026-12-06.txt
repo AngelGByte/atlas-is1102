@@ -1,0 +1,49 @@
+Revision: branch (35e8ba9)
+Dataset: 500 synthetic clients; shared PostgreSQL volume.
+Environment: Docker Node 22 + PostgreSQL 16; app CPU limit 2, WEB_CONCURRENCY=2, pool=10. Restarted DB and app before this run.
+Tool: k6; users: 200; run 2/3; 30s ramp-up, 60s load, 30s ramp-down. One login after restart; token remains in process memory.
+Start: 2026-12-06 23:12:44 -03:00
+
+Command: C:\Users\rpg72\AppData\Local\Temp\eft-atlas-perf-tools\k6\k6\k6.exe run --summary-trend-stats avg,min,med,max,p(90),p(95),p(99) scripts/k6-clients.js
+Exit: 0
+
+
+  █ THRESHOLDS 
+
+    checks
+    ✓ 'rate>0.99' rate=100.00%
+
+    http_req_duration
+    ✓ 'p(95)<300' p(95)=16.07ms
+
+    http_req_failed
+    ✓ 'rate<0.01' rate=0.00%
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 17941   148.850108/s
+    checks_succeeded...: 100.00% 17941 out of 17941
+    checks_failed......: 0.00%   0 out of 17941
+
+    ✓ client listing responds 200
+
+    HTTP
+    http_req_duration..............: avg=8.92ms min=4.51ms med=6.5ms max=315.59ms p(90)=11.65ms p(95)=16.07ms p(99)=54.01ms
+      { expected_response:true }...: avg=8.92ms min=4.51ms med=6.5ms max=315.59ms p(90)=11.65ms p(95)=16.07ms p(99)=54.01ms
+    http_req_failed................: 0.00%  0 out of 17941
+    http_reqs......................: 17941  148.850108/s
+
+    EXECUTION
+    iteration_duration.............: avg=1s     min=1s     med=1s    max=1.31s    p(90)=1.01s   p(95)=1.01s   p(99)=1.05s  
+    iterations.....................: 17941  148.850108/s
+    vus............................: 4      min=4          max=200
+    vus_max........................: 200    min=200        max=200
+
+    NETWORK
+    data_received..................: 264 MB 2.2 MB/s
+    data_sent......................: 6.4 MB 53 kB/s
+
+
+
+

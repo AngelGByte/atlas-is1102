@@ -11,7 +11,7 @@ La Ley 21.719 fue publicada el 13-12-2024. La ficha oficial de
 [LeyChile/BCN](https://www.bcn.cl/leychile/navegar?idNorma=1209272), consultada el
 **2026-11-21**, muestra “Entra en vigencia el 01-DIC-2026” y “Publicación: 13-DIC-2024”.
 
-**Estado de la postergación al 15-10-2027, consultado el 2026-11-21:**
+**Estado de la postergación al 15-10-2027 — revisión con corte 2026-12-06:**
 
 - **Tramitación oficial:** la ficha de la
   [Cámara para el boletín 18623-07](https://www.camara.cl/legislacion/ProyectosDeLey/tramitacion.aspx?prmID=19307&prmBOLETIN=18623-07)
@@ -27,21 +27,30 @@ La Ley 21.719 fue publicada el 13-12-2024. La ficha oficial de
   [19](https://www.diariooficial.interior.gob.cl/edicionelectronica/index.php?date=2026-11-19),
   [20](https://www.diariooficial.interior.gob.cl/edicionelectronica/index.php?date=2026-11-20)
   y [21-11-2026](https://www.diariooficial.interior.gob.cl/edicionelectronica/index.php?date=2026-11-21)
-  respondieron que no existían publicaciones en esas ediciones. No se localizó en ellas la
-  publicación de la modificación. Esta búsqueda acotada no certifica que no haya sido
-  publicada en otra fecha.
+  respondieron que no existían publicaciones en esas ediciones. En una nueva consulta del
+  2026-12-06, las ediciones del [23-11-2026](https://www.diariooficial.interior.gob.cl/edicionelectronica/index.php?date=2026-11-23)
+  y [06-12-2026](https://www.diariooficial.interior.gob.cl/edicionelectronica/index.php?date=2026-12-06)
+  también respondieron que no existen publicaciones en la edición consultada. Esta búsqueda
+  acotada no certifica que no haya una publicación en otra fecha.
+- **Limitación de consulta:** el 2026-12-06 el sitio de la Cámara devolvió HTTP 403 a la
+  consulta automatizada de la ficha del boletín. La página de LeyChile cargó su shell de
+  aplicación, pero no entregó el texto consolidado en la consulta automática. Por eso esta
+  revisión no confirma el estado legislativo más reciente ni la vigencia actual a partir de
+  esas dos respuestas técnicas.
 - **Prensa, como antecedente y no como fuente de vigencia:** el feed de
   [Google Noticias sobre el proyecto](https://news.google.com/rss/search?q=%22Ley+21.719%22+%2215+de+octubre+de+2027%22+Senado+28+octubre+2026&hl=es-419&gl=CL&ceid=CL%3Aes-419)
   mostró notas de NIVEL4 (29-10-2026) sobre la aprobación del Senado y de Diario El
   Heraldo Linares (07-11-2026) sobre una aprobación en comisión. El historial oficial
   consultado es la referencia para el estado legislativo.
 
-**Conclusión cautelosa:** al 21-11-2026 la Cámara informa que el proyecto fue despachado
+**Conclusión cautelosa:** la fuente oficial de la Cámara consultada en la revisión histórica
+del 21-11-2026 informaba que el proyecto fue despachado
 para promulgación y la ficha legislativa indica aprobación presidencial; no se verificó
-su publicación como ley en las ediciones consultadas del Diario Oficial. La fecha
-**15-10-2027** es el cambio aprobado y reportado por la Cámara, pero no se debe presentar
-como vigencia legal confirmada hasta verificar promulgación y publicación oficial.
-Reconsultar antes de tomar decisiones.
+su publicación como ley en las ediciones consultadas del Diario Oficial. El 2026-12-06 no
+se pudo actualizar la ficha de tramitación por HTTP 403. La fecha **15-10-2027** es el
+cambio que esa fuente de noviembre reportó, pero no se debe presentar como vigencia legal
+confirmada hasta verificar promulgación, publicación oficial y texto vigente. Reconsultar
+antes de tomar decisiones.
 
 ## Principios
 

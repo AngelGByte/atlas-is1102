@@ -28,11 +28,14 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env antes de iniciar Atlas}
       JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET en .env antes de iniciar Atlas}
       DATA_ENCRYPTION_SECRET: ${DATA_ENCRYPTION_SECRET:?Define DATA_ENCRYPTION_SECRET en .env antes de iniciar Atlas}
+      DOCUMENT_STORAGE_PATH: /var/lib/atlas/documents
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@atlas.cl}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Define ADMIN_PASSWORD en .env antes de iniciar Atlas}
     ports:
       - "127.0.0.1:3333:3000"
     cpus: ${APP_CPUS:-2}
+    volumes:
+      - atlas-documents:/var/lib/atlas/documents
     depends_on:
       db:
         condition: service_healthy
@@ -61,6 +64,7 @@ services:
 
 volumes:
   atlas-data:
+  atlas-documents:
   atlas-sonarqube-data:
   atlas-sonarqube-extensions:
   atlas-sonarqube-logs:

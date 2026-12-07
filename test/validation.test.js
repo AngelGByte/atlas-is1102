@@ -6,11 +6,13 @@ test('accepts a valid client and normalizes its email', () => {
   const client = parse(clientSchema, {
     name: 'Contacto de prueba',
     company: 'Empresa de prueba',
+    address: 'Av. Prueba 123, Santiago',
     email: 'QA@EXAMPLE.CL',
     bankAccount: '1234 5678'
   });
   assert.equal(client.email, 'qa@example.cl');
   assert.equal(client.bankAccount, '1234 5678');
+  assert.equal(client.address, 'Av. Prueba 123, Santiago');
 });
 
 test('rejects invalid client emails and oversized values', () => {
@@ -20,6 +22,12 @@ test('rejects invalid client emails and oversized values', () => {
     email: 'no-es-correo',
     notes: 'x'.repeat(1001)
   }), /Invalid email|Too big/i);
+  assert.throws(() => parse(clientSchema, {
+    name: 'Cliente',
+    company: 'Empresa',
+    email: 'qa@example.cl',
+    address: 'x'.repeat(241)
+  }), /Too big/i);
 });
 
 test('uses boundary checks for contract values and date order', () => {

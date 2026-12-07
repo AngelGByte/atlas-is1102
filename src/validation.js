@@ -11,6 +11,7 @@ const clientSchema = z.object({
   name: text(120),
   company: text(160),
   rut: z.string().trim().max(16).optional().default(''),
+  address: z.string().trim().max(240).optional().default(''),
   email,
   phone: z.string().trim().max(32).optional().default(''),
   riskLevel: z.enum(['bajo', 'medio', 'alto']).default('medio'),

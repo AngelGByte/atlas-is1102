@@ -1,0 +1,9 @@
+Revision: main (50d1cf5)
+Dataset: 500 synthetic clients; shared PostgreSQL volume.
+Environment: Docker Node 22 + PostgreSQL 16; app CPU limit 2, WEB_CONCURRENCY=2, pool=10. Restarted DB and app before this run.
+Tool: k6; users: 150; run 1/3; 30s ramp-up, 60s load; k6 ramps down for 30s. One login after restart; token remains in process memory.
+Start: 2026-12-06 07:51:29 -03:00
+
+
+STATUS: Interrupted before load test completion; no valid percentile or throughput result. Interrupted at 2026-12-06 07:52:01 -03:00.
+

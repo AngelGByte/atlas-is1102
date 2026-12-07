@@ -1,0 +1,20 @@
+Gitleaks — revisión EFT
+Fecha: 2026-12-06 (hora local UTC-03:00)
+Herramienta: Gitleaks 8.30.1
+Comando de historial: gitleaks git --no-banner --redact=100 --report-format json --report-path %TEMP%\atlas-gitleaks-history-redacted.json --log-opts "--all --no-textconv" .
+Resultado de historial: 73 commits escaneados; ~107.40 MB; 4 coincidencias; código de salida 1.
+Las coincidencias se mantuvieron redactadas y el JSON temporal no se incorporó al repositorio.
+
+Metadatos no secretos de las coincidencias:
+- 2 en .vscode/settings.json, propiedad projectKey, en commits históricos.
+- 2 en .env.example, propiedades JWT_SECRET y DATA_ENCRYPTION_SECRET, en un commit histórico.
+
+Evaluación:
+- projectKey es un identificador de proyecto, no una credencial de autenticación; Gitleaks lo clasificó por la regla genérica generic-api-key.
+- Los dos valores históricos de .env.example no se reproducen aquí y no se clasifican como seguros sin verificar su procedencia. Si alguno fue usado como secreto operativo, debe rotarse.
+- El .env.example actual mantiene vacíos esos campos obligatorios; el .env local y .vscode/settings.json se excluyeron del alcance y no se incluyeron en la evidencia ni en el commit.
+- No se modificó .vscode/settings.json ni se reescribió el historial de Git.
+
+Escaneos del árbol de trabajo: src, public, test, scripts, docs, .github, package.json, package-lock.json, Dockerfile y archivos Compose. Resultado: 0 coincidencias en cada alcance.
+
+Veredicto: PARCIAL. No se hallaron coincidencias en los directorios actuales escaneados, pero el historial contiene dos valores de secreto no clasificados; no se declara limpio el historial.
