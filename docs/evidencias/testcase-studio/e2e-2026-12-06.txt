@@ -1,0 +1,23 @@
+Date: 2026-12-06 23:35:54 -03:00
+Command: npm.cmd run test:e2e:testcase-studio
+Engine: Playwright, Microsoft Edge channel; Playwright equivalent, not TestCase Studio
+Setup: transient login-rate-limit counter reset in isolated synthetic test database. App: current worktree on localhost:3341.
+
+
+> atlas-management-system@1.0.0 test:e2e:testcase-studio
+> playwright test --config=playwright.testcase-studio.config.js
+
+
+Running 7 tests using 1 worker
+
+  ok 1 test\e2e\testcase-studio-flows.spec.js:73:1 › TC-01 Login inválido y luego válido (CP-AUT-01/02) (3.3s)
+  ok 2 test\e2e\testcase-studio-flows.spec.js:102:1 › TC-02 Crear cliente y mostrar solo los últimos cuatro dígitos (CP-CLI-01/02) (1.8s)
+TC-03 validation message: Incluye una '@' en la dirección de correo electrónico. A 'correo-invalido' le falta una '@'.
+  ok 3 test\e2e\testcase-studio-flows.spec.js:136:1 › TC-03 Rechazar correo inválido sin crear cliente (CP-CLI-03) (2.4s)
+TC-04 denied writes: create=403, delete=403
+  ok 4 test\e2e\testcase-studio-flows.spec.js:177:1 › TC-04 El editor puede leer, pero no crear ni eliminar clientes (CP-ROL-01) (2.2s)
+  ok 5 test\e2e\testcase-studio-flows.spec.js:250:1 › TC-05 Crear contrato de prueba (CP-CTO-01) (1.9s)
+  ok 6 test\e2e\testcase-studio-flows.spec.js:281:1 › TC-06 La auditoría muestra actor, fecha y eventos anteriores (CP-AUD-01) (1.3s)
+  ok 7 test\e2e\testcase-studio-flows.spec.js:302:1 › EFT-04 La búsqueda filtra como texto y no ejecuta consultas SQL (930ms)
+
+  7 passed (15.3s)

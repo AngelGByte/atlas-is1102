@@ -1,46 +1,55 @@
 # Resultados de pruebas funcionales Atlas
 
-**Fecha de ejecución:** 2026-12-04 (hora local, UTC-03:00)
-**Entorno:** Atlas local con Docker Compose, datos sintéticos y secretos de laboratorio en `.env` (ignorado por Git).
+**Fecha de ejecución:** 2026-12-06 (hora local, UTC-03:00).
+**Entorno:** Atlas de la rama local, PostgreSQL aislado de laboratorio, datos sintéticos y
+secretos de laboratorio cargados desde `.env` (ignorado por Git).
 
-**Ejecución anterior:** Playwright en Microsoft Edge, modo headless (**Playwright (equivalente)**). Las capturas y videos enlazados en la tabla pertenecen a esa ejecución, no a TestCase Studio.
+**Ejecución automatizada:** Playwright en Microsoft Edge, modo headless (**Playwright
+(equivalente)**). Las capturas enlazadas pertenecen a esa ejecución, no a TestCase Studio.
+Los archivos `*_pasos.png` son estados de la página de Atlas; no son una captura del panel
+de pasos de la extensión.
 
 **Ejecución repetible:** `npm run test:e2e:testcase-studio`
 
-**Salida real del runner:** [e2e-2026-12-04.txt](./e2e-2026-12-04.txt) — 5 pruebas aprobadas y TC-04 omitido.
+**Resultado actual:** 7/7 pruebas aprobadas. El archivo
+[e2e-2026-12-06.txt](./e2e-2026-12-06.txt) conserva salida, fecha, comando y mensaje de
+validación real de Edge. Los intentos previos también se conservan con sufijo `attempt*`;
+incluyen los fallos reales de setup por rate limit heredado y cliente fixture ausente.
 
 **Intento adicional con TestCase Studio — 2026-12-04, hora local (UTC-03:00):** se verificó la extensión instalada, activa y fijada en Edge. En TC-01 registró la URL y los campos de correo y contraseña (enmascarada), pero no los clics de envío ni la navegación; el caso quedó incompleto y no se reprodujo como flujo completo. La exportación disponible es un script Playwright, pero Edge mostró la advertencia «podría dañar el dispositivo» para los archivos `.spec.js`; no se conservaron ni copiaron esos archivos. La captura de pantalla integrada no produjo una imagen y no se verificó un video de la extensión. Por ello, no se generó evidencia nueva atribuible a TestCase Studio.
 
 | TC | Flujo | Esperado | Obtenido | Estado | Fecha | Archivos |
 |---|---|---|---|---|---|---|
-| TC-01 | Login inválido y luego válido (CP-AUT-01/02) | Credenciales incorrectas rechazadas sin sesión; credenciales correctas muestran panel admin. | Playwright (equivalente): API 401 y mensaje “Credenciales inválidas”; luego acceso admin 200 y rol `admin`. TestCase Studio: grabación parcial; no registró los clics ni completó el caso. | OK (Playwright equivalente); TestCase Studio parcial | 2026-12-04 | [pasos Playwright](./TC-01_pasos.png), [resultado Playwright](./TC-01_resultado.png), [video Playwright](./TC-01.webm); sin archivos de TestCase Studio |
-| TC-02 | Crear cliente (CP-CLI-01/02) | Cliente creado y cuenta bancaria representada solo por sus últimos 4 dígitos. | Playwright (equivalente): cliente en la lista con riesgo medio, estado activo y cuenta `•••• 7890`. No se ejecutó ni capturó en TestCase Studio. | OK (Playwright equivalente) | 2026-12-04 | [pasos Playwright](./TC-02_pasos.png), [resultado Playwright](./TC-02_resultado.png), [video Playwright](./TC-02.webm) |
-| TC-03 | Correo inválido (CP-CLI-03) | Con los demás campos válidos y solo `correo-invalido`, formulario rechazado y cliente no creado. | No se repitió con TestCase Studio ni se verificó en esta ejecución que todos los demás campos fueran válidos. El resultado previo de Playwright no acredita la repetición exacta solicitada. | No ejecutado (repetición solicitada) | 2026-12-04 | [evidencia Playwright anterior](./TC-03_resultado.png); sin evidencia de la repetición |
-| TC-04 | Editor sin escritura (CP-ROL-01) | Editor puede leer clientes; intentos de escritura son rechazados. | No ejecutado. La vista Usuarios mostró únicamente `admin@atlas.cl`; no existe `editor@atlas.cl`. La creación de la cuenta y el establecimiento de su contraseña quedan pendientes de intervención manual. | No ejecutado | 2026-12-04 | Sin archivos de ejecución |
-| TC-05 | Crear contrato (CP-CTO-01) | El contrato de prueba aparece en la lista. | Playwright (equivalente): el contrato se mostró en la lista con cliente, vigencia, monto y estado activo. No se ejecutó ni capturó en TestCase Studio. | OK (Playwright equivalente) | 2026-12-04 | [pasos Playwright](./TC-05_pasos.png), [resultado Playwright](./TC-05_resultado.png), [video Playwright](./TC-05.webm) |
-| TC-06 | Auditoría (CP-AUD-01) | Eventos anteriores muestran actor y fecha. | Playwright (equivalente): la vista mostró eventos admin de creación de cliente y contrato, con actor y fecha/hora. No se rehízo ni capturó en TestCase Studio. | OK (Playwright equivalente) | 2026-12-04 | [pasos Playwright](./TC-06_pasos.png), [resultado Playwright](./TC-06_resultado.png), [video Playwright](./TC-06.webm) |
+| TC-01 | Login inválido y luego válido (CP-AUT-01/02) | Credenciales incorrectas rechazadas sin sesión; las válidas muestran panel admin. | Playwright (equivalente): 401 y mensaje “Credenciales inválidas”; luego 200 y rol `admin`. | OK (Playwright equivalente); no es grabación TestCase Studio | 2026-12-06 | [pasos](./TC-01_pasos.png), [resultado](./TC-01_resultado.png) |
+| TC-02 | Crear cliente (CP-CLI-01/02) | Cliente creado con riesgo medio, activo y cuenta mostrando solo `7890`. | Playwright (equivalente): fila creada y cuenta presentada como `•••• 7890`; cuenta completa no aparece en la lista. | OK (Playwright equivalente); no es grabación TestCase Studio | 2026-12-06 | [pasos](./TC-02_pasos.png), [resultado](./TC-02_resultado.png) |
+| TC-03 | Correo inválido (CP-CLI-03) | Todos los demás campos válidos; correo `correo-invalido`; rechazo visible y cliente no creado. | Playwright (equivalente): comprobó `validity.typeMismatch`; el formulario muestra “Incluye una '@' en la dirección de correo electrónico. A 'correo-invalido' le falta una '@'.”; cuenta/nombre/RUT/dirección/teléfono/riesgo/estado se completaron; el listado no aumentó. | OK (Playwright equivalente); no es grabación TestCase Studio | 2026-12-06 | [pasos](./TC-03_pasos.png), [resultado con error visible](./TC-03_resultado.png), [salida](./e2e-2026-12-06.txt) |
+| TC-04 | Editor sin escritura (CP-ROL-01) | Editor lee clientes; creación/eliminación rechazada. | Editor lee lista; UI no presenta Nuevo/Editar/Eliminar; API POST y DELETE responden 403. | OK (Playwright equivalente); no es grabación TestCase Studio | 2026-12-06 | [pasos](./TC-04_pasos.png), [resultado](./TC-04_resultado.png), [salida 403](./e2e-2026-12-06.txt) |
+| TC-05 | Crear contrato (CP-CTO-01) | Contrato aparece en la lista. | Playwright (equivalente): contrato activo visible con cliente, vigencia y monto. | OK (Playwright equivalente); no es grabación TestCase Studio | 2026-12-06 | [pasos](./TC-05_pasos.png), [resultado](./TC-05_resultado.png) |
+| TC-06 | Auditoría (CP-AUD-01) | Auditoría muestra eventos anteriores, actor y fecha. | Playwright (equivalente): muestra creación de cliente y contrato con actor y fecha/hora. | OK (Playwright equivalente); no es grabación TestCase Studio | 2026-12-06 | [pasos](./TC-06_pasos.png), [resultado](./TC-06_resultado.png) |
 
-El caso omitido no cuenta como aprobado. Los otros cinco flujos aprobaron en la ejecución equivalente de Playwright, pero no constituyen grabaciones de TestCase Studio. El código reproducible está en [testcase-studio-flows.spec.js](../../../test/e2e/testcase-studio-flows.spec.js) y la configuración dedicada en [playwright.testcase-studio.config.js](../../../playwright.testcase-studio.config.js). El test TC-04 crea el usuario desde la pestaña **Usuarios** solo cuando existe `ATLAS_E2E_CREATE_EDITOR=true`; por defecto no crea cuentas. Las ejecuciones previas y la extensión no deben presentarse como una misma herramienta.
+El caso de búsqueda EFT-04 también aprobó en el mismo conjunto (7/7). El código
+reproducible está en [testcase-studio-flows.spec.js](../../../test/e2e/testcase-studio-flows.spec.js)
+y su configuración en [playwright.testcase-studio.config.js](../../../playwright.testcase-studio.config.js).
+El test crea el usuario editor solo cuando `ATLAS_E2E_CREATE_EDITOR=true`; la cuenta se
+creó en la base de laboratorio. Los resultados Playwright no se presentan como una
+grabación de TestCase Studio.
 
 ## Evidencia externa
 
-### SonarCloud — `main`
+### SonarCloud — referencia histórica de `main`
 
-- **Quality Gate:** OK (la interfaz indica “Passed”).
-- **Issues abiertos:** 0.
-- **Commit analizado:** `d1f0be62d2f9ad2132a5a419c6e03b939d6b2c5a`.
-- **Fecha del análisis:** 2026-11-24 04:51:17 UTC.
-- [Panel de proyecto](./SONAR_main.png) muestra Quality Gate e issues; la interfaz no muestra el SHA en esa vista.
-- [Vista de ramas](./SONAR_main_commit.png) muestra `main`, estado Passed y el SHA corto `d1f0be62`.
+- La captura archivada corresponde a un análisis histórico: Quality Gate OK, 0 issues abiertos, commit `d1f0be62d2f9ad2132a5a419c6e03b939d6b2c5a`, análisis 2026-11-24 04:51:17 UTC.
+- No se ha obtenido un panel actualizado para el `main` actual; el run de CI del 2026-12-05 omitió explícitamente SonarCloud por falta de secretos configurados.
+- `SONAR_main.png` y `SONAR_main_commit.png` son referencias históricas y no acreditan el estado actual.
 
-### GitHub Actions — último run de `main`
+### GitHub Actions — último run de `main` consultado el 2026-12-06
 
-- **Run:** [#24](https://github.com/AngelGByte/atlas-is1102/actions/runs/45329230519)
-- **Commit:** `d1f0be6` (`main`).
-- **Estado:** Success; todos los jobs visibles finalizaron correctamente.
-- **Observaciones:** GitHub mostró 9 avisos deprecando acciones que aún apuntan a Node.js 20; no cambiaron el resultado exitoso del run.
-- **Captura:** [ACTIONS_main.png](./ACTIONS_main.png).
+- **Run:** [47471186658](https://github.com/AngelGByte/atlas-is1102/actions/runs/47471186658).
+- **Commit:** `50d1cf5da5a5c623f612d19092d9a2f7208979fd` (`main`).
+- **Estado global:** failure. Los jobs `backup-restore`, `dependency-audit`, `test`, `tls`, `security`, `coverage` y `gitleaks` finalizaron con éxito; `accessibility` falló; el job `sonar` omitió el análisis al no encontrar secretos.
+- El log del job atribuye seis fallos E2E a `ERR_CONNECTION_REFUSED` en `http://localhost:3333/`: la configuración accesible levanta el servidor en `3339`, pero el test funcional incluido por el patrón `**/*.spec.js` fija `3333`. No fue una violación axe. La selección de la configuración se acotó a `accessibility.spec.js`; falta que un nuevo run de CI confirme la corrección.
+- **Captura:** no actualizada. Por indicación del equipo, la carpeta `12_integracion_continua` del Escritorio permanece vacía para que el equipo capture los paneles autenticados manualmente.
 
 ## Archivos de evidencia
 
-Las capturas y videos existentes provienen de ejecuciones reales de Playwright/Edge o de las páginas públicas capturadas el 2026-12-04; no son capturas del panel de TestCase Studio. No se guardaron contraseñas ni tokens en el repositorio o en las evidencias. No hay exportaciones completas ni capturas verificadas de TestCase Studio.
+Las capturas existentes provienen de ejecuciones reales de Playwright/Edge o de las páginas públicas capturadas anteriormente; no son capturas del panel de TestCase Studio. No se guardaron contraseñas ni tokens en las evidencias. No hay exportaciones completas ni capturas verificadas del panel de TestCase Studio. Los videos locales no se copiarán a la entrega porque no fueron revisados fotograma a fotograma para descartar exposición de datos.
