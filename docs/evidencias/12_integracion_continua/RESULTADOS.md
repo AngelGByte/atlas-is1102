@@ -1,4 +1,4 @@
-# EFT-12 — Evidencia externa de CI y SonarCloud
+# Evidencia externa — CI y SonarCloud (2026-12-07)
 
 Capturas reales de páginas públicas, guardadas el 2026-12-07. No se usó una sesión
 personal de SonarCloud ni se alteraron las imágenes.
