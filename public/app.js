@@ -391,19 +391,21 @@ function renderTable(kind, records) {
           download.type = 'button';
           download.addEventListener('click', () => downloadDocument(record));
         }
-        const edit = add(rowActions, 'button', 'small-action', 'Editar');
-        edit.type = 'button';
-        edit.addEventListener('click', () => {
-          openForm(kind, record).catch((error) => showNotice(error.message, true));
-        });
-        if (kind === 'users') {
-          const toggle = add(rowActions, 'button', 'small-action', record.active ? 'Desactivar' : 'Activar');
-          toggle.type = 'button';
-          toggle.addEventListener('click', () => updateUserActive(record));
-        } else {
-          const remove = add(rowActions, 'button', 'small-action', 'Eliminar');
-          remove.type = 'button';
-          remove.addEventListener('click', () => removeRecord(kind, record));
+        if (state.user.role === 'admin') {
+          const edit = add(rowActions, 'button', 'small-action', 'Editar');
+          edit.type = 'button';
+          edit.addEventListener('click', () => {
+            openForm(kind, record).catch((error) => showNotice(error.message, true));
+          });
+          if (kind === 'users') {
+            const toggle = add(rowActions, 'button', 'small-action', record.active ? 'Desactivar' : 'Activar');
+            toggle.type = 'button';
+            toggle.addEventListener('click', () => updateUserActive(record));
+          } else {
+            const remove = add(rowActions, 'button', 'small-action', 'Eliminar');
+            remove.type = 'button';
+            remove.addEventListener('click', () => removeRecord(kind, record));
+          }
         }
       }
     });
@@ -522,6 +524,21 @@ async function openForm(kind, record = null) {
     input.id = id;
     input.name = name;
     input.required = Boolean(required);
+    if (type === 'email') {
+      const error = add(wrapper, 'small', 'form-error');
+      error.id = `${id}-error`;
+      input.setAttribute('aria-describedby', error.id);
+      input.addEventListener('invalid', () => {
+        error.textContent = input.validationMessage;
+        input.setAttribute('aria-invalid', 'true');
+      });
+      input.addEventListener('input', () => {
+        if (input.validity.valid) {
+          error.textContent = '';
+          input.removeAttribute('aria-invalid');
+        }
+      });
+    }
     if (name === 'password') input.autocomplete = 'new-password';
     if (name === 'bankAccount') {
       input.required = false;
