@@ -1,0 +1,17 @@
+Trivy — imagen Atlas EFT
+Fecha: 2026-12-06 (hora local UTC-03:00)
+Comando: trivy image --scanners vuln,secret --format json --output %TEMP%\atlas-trivy-image.json atlas-eft-final:local
+Imagen construida localmente desde el Dockerfile del worktree, sin copiar .env.
+Herramienta: Trivy 0.76.2
+Base de vulnerabilidades: actualizada 2026-12-06 22:16:23 (hora local)
+Imagen: atlas-eft-final:local
+Digest de índice: sha256:fa49b790c63ea83af03cf167e232c91639423cf22b51b210ca580f6428c6d16c
+
+Cobertura observada:
+- Alpine Linux 3.25.0: 19 paquetes.
+- Dependencias Node.js: 101 paquetes.
+- Vulnerabilidades: 0.
+- Secretos: 0.
+- Código de salida: 0.
+
+El JSON de escaneo quedó en TEMP y no se copió al repositorio. La verificación de secretos se refiere únicamente a la imagen construida y no certifica el estado del historial Git ni de otros despliegues.

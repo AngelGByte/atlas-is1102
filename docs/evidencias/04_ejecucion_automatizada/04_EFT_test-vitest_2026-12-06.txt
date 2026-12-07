@@ -1,0 +1,17 @@
+Date: 2026-12-06 23:37:03 -03:00
+Command: npm.cmd run test:vitest
+Database: isolated synthetic regression database
+
+
+> atlas-management-system@1.0.0 test:vitest
+> vitest run --config vitest.config.mjs
+
+
+ RUN  v5.1.1 C:/Users/rpg72/atlas-is1102
+
+
+ Test Files  1 passed (1)
+      Tests  4 passed (4)
+   Start at  23:37:04
+   Duration  726ms (import 76%, transform 16%, tests 5%, worker 3%)
+
