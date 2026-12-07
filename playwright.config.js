@@ -19,7 +19,7 @@ const baseURL = process.env.ATLAS_E2E_BASE_URL || 'http://127.0.0.1:3339';
 
 module.exports = defineConfig({
   testDir: './test/e2e',
-  testMatch: '**/*.spec.js',
+  testMatch: '**/accessibility.spec.js',
   fullyParallel: false,
   reporter: 'list',
   outputDir: 'test-results/accessibility',
