@@ -18,7 +18,7 @@ async function recordedFlow(browser, testCase, run) {
   fs.mkdirSync(evidenceDirectory, { recursive: true });
   fs.mkdirSync(recordingDirectory, { recursive: true });
   const context = await browser.newContext({
-    viewport: { width: 1280, height: 800 },
+    viewport: { width: 1280, height: 900 },
     recordVideo: {
       dir: recordingDirectory,
       size: { width: 1280, height: 800 }
@@ -101,7 +101,7 @@ test('TC-01 Login inválido y luego válido (CP-AUT-01/02)', async ({ browser })
 
 test('TC-02 Crear cliente y mostrar solo los últimos cuatro dígitos (CP-CLI-01/02)', async ({ browser }) => {
   await recordedFlow(browser, 'TC-02', async (page) => {
-    const token = await signIn(page, process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD);
+    await signIn(page, process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD);
     const email = `tc02-${Date.now()}@example.cl`;
     await openClients(page);
     await page.getByRole('button', { name: /Nuevo/ }).click();
@@ -124,14 +124,12 @@ test('TC-02 Crear cliente y mostrar solo los últimos cuatro dígitos (CP-CLI-01
     await page.getByRole('button', { name: 'Crear registro' }).click();
     const createResponse = await createResponsePromise;
     expect(createResponse.status()).toBe(201);
-    const clientId = (await createResponse.json()).id;
     await expect(dialog).not.toBeVisible();
     const row = page.getByRole('row').filter({ hasText: email });
     await expect(row).toBeVisible();
     await expect(row).toContainText('•••• 7890');
     await expect(row).not.toContainText('001234567890');
     await screenshot(page, 'TC-02_resultado.png');
-    await apiRequest(page, token, 'DELETE', `/api/clients/${clientId}`);
   });
 });
 
@@ -146,21 +144,33 @@ test('TC-03 Rechazar correo inválido sin crear cliente (CP-CLI-03)', async ({ b
     const dialog = page.getByRole('dialog', { name: 'Nuevo cliente' });
     await page.locator('#field-name').fill('Cliente correo inválido TC03');
     await page.locator('#field-company').fill('Empresa inválida TC03');
+    await page.locator('#field-rut').fill('76.123.456-7');
+    await page.locator('#field-address').fill('Av. Sintética 123, Santiago');
     await page.locator('#field-email').fill('correo-invalido');
+    await page.locator('#field-phone').fill('+56911112222');
+    await page.locator('#field-riskLevel').selectOption('medio');
+    await page.locator('#field-status').selectOption('activo');
+    await page.locator('#field-bankAccount').fill('001234567890');
     const email = page.locator('#field-email');
     expect(await email.evaluate((input) => input.validity.typeMismatch)).toBe(true);
-    expect(await email.evaluate((input) => input.validationMessage)).not.toBe('');
+    const validationMessage = await email.evaluate((input) => input.validationMessage);
+    expect(validationMessage).not.toBe('');
+    console.log(`TC-03 validation message: ${validationMessage}`);
     await screenshot(page, 'TC-03_pasos.png');
     await page.getByRole('button', { name: 'Crear registro' }).click();
     await expect(dialog).toBeVisible();
     await expect(email).toHaveValue('correo-invalido');
+    expect(await email.evaluate((input) => input.validity.typeMismatch)).toBe(true);
+    await expect(page.locator('#field-email-error')).toHaveText(validationMessage);
+    await expect(email).toHaveAttribute('aria-invalid', 'true');
+    await email.evaluate((input) => input.reportValidity());
+    await screenshot(page, 'TC-03_resultado.png');
     await page.getByRole('button', { name: 'Cancelar' }).click();
     await expect(dialog).not.toBeVisible();
     const after = await apiRequest(page, token, 'GET', '/api/clients?limit=200&page=1');
     expect(after.status).toBe(200);
     expect(Number(after.headers['x-total-count'])).toBe(beforeCount);
     await expect(page.getByRole('row').filter({ hasText: 'Empresa inválida TC03' })).toHaveCount(0);
-    await screenshot(page, 'TC-03_resultado.png');
   });
 });
 
@@ -217,6 +227,8 @@ test('TC-04 El editor puede leer, pero no crear ni eliminar clientes (CP-ROL-01)
     await openClients(page);
     await expect(page.getByRole('row').filter({ hasText: 'Empresa Demo' }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: /Nuevo/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Editar' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Eliminar' })).toHaveCount(0);
 
     const clientList = await apiRequest(page, editorToken, 'GET', '/api/clients?limit=1&page=1');
     expect(clientList.status).toBe(200);
@@ -230,6 +242,7 @@ test('TC-04 El editor puede leer, pero no crear ni eliminar clientes (CP-ROL-01)
     expect(createAttempt.status).toBe(403);
     const deleteAttempt = await apiRequest(page, editorToken, 'DELETE', '/api/clients/999999999999999999');
     expect(deleteAttempt.status).toBe(403);
+    console.log(`TC-04 denied writes: create=${createAttempt.status}, delete=${deleteAttempt.status}`);
     await screenshot(page, 'TC-04_resultado.png');
   });
 });
